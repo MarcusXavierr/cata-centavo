@@ -103,6 +103,20 @@ No `services/`, no `utils/`, no `ports/`/`adapters/`. Tests live in `tests/`, no
 2. All four must pass before you consider a change done. CI runs typecheck → lint → deps → test → build.
 3. The devDependency list grows only by a written decision in `docs/plans/`, recording what it costs and what it buys. Dependency minimalism is a stated value of this project (ADR §5), not an accident. It currently stands at seven: `typescript`, `@types/node`, `eslint`, `typescript-eslint`, `dependency-cruiser`, and the two Stryker packages.
 
+### No defensive code for situations that cannot happen
+
+Before adding a branch, `try/catch`, custom error, bound, or normalization that guards against a situation, **prove the situation can happen**. Check the real source of the value: what Pluggy actually returns (the fixtures in `tests/fixtures/`, the Pluggy docs, a throwaway probe against the real API), the SQLite schema, the caller. If the evidence says it can't happen, or that the generic path already handles it, don't write the guard. When you do keep a guard, the evidence goes in the commit message or the PR, not in a code comment.
+
+Ask three questions:
+1. **Can it happen?** Look at what really produces the value, not at what the type allows. A Zod schema that accepts `unknown` does not mean any value will arrive.
+2. **If it happens, does special handling change the outcome?** A Pluggy outage or an unreadable `data.db` breaks every tool at once, and a hand-built error for it tells the user nothing the generic one doesn't. Let it fail. This is not the `isError` rule under "MCP tool development": that one covers states the model can act on, such as revoked consent or an unknown `connectionId`. This one covers states nobody can act on.
+3. **Can the case be defined away?** Prefer an API whose normal semantics cover the case over a special path for it.
+
+References:
+- John Ousterhout, *A Philosophy of Software Design*, 2nd ed. (2021), ch. 10 "Define Errors Out of Existence". §10.2: *"This leads to an over-defensive style where anything that looks even a bit suspicious is rejected with an exception, which results in a proliferation of unnecessary exceptions that increase the complexity of the system."* §10.8 "Just crash?": *"In most applications there will be certain errors that are not worth trying to handle. Typically, these errors are difficult or impossible to handle and don't occur very often."*
+- Google Engineering Practices, [What to look for in a code review: Complexity](https://google.github.io/eng-practices/review/reviewer/looking-for.html#complexity): reviewers should push back on over-engineering, *"where developers have made the code more generic than it needs to be, or added functionality that isn't presently needed by the system"*, and encourage developers *"to solve the problem they know needs to be solved now, not the problem that the developer speculates might need to be solved in the future."*
+- Martin Fowler, [Yagni](https://martinfowler.com/bliki/Yagni.html) (2015): a "presumptive feature" has a cost of build and a cost of carry (the complexity everyone pays to read and change the code around it), even when it is never used.
+
 ### Style
 
 Prefer `if` over the ternary operator in the large majority of cases. A `no-restricted-syntax` rule against `ConditionalExpression` runs as a `warn` sensor in `eslint.config.js`, with a custom message — advisory, not a gate — so the rare justified ternary stays legal via `// eslint-disable-line no-restricted-syntax -- reason`, and `local/require-disable-reason` keeps that justification visible in the diff.
