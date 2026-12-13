@@ -28,6 +28,15 @@ describe("transaction cursor", () => {
     assert.equal(decodeCursor(cursor, { ...FILTER, categories: ["11000000"] }).ok, false);
   });
 
+  it("rejects a cursor issued for a different search", () => {
+    const cursor = encodeCursor({ localDate: "2026-06-15", id: "t-1" }, { ...FILTER, search: { kind: "text", term: "IFOOD" } });
+
+    assert.equal(decodeCursor(cursor, { ...FILTER, search: { kind: "text", term: "UBER" } }).ok, false);
+    assert.equal(decodeCursor(cursor, { ...FILTER, search: { kind: "document", document: "12345678000190" } }).ok, false);
+    assert.equal(decodeCursor(cursor, FILTER).ok, false);
+    assert.equal(decodeCursor(cursor, { ...FILTER, search: { kind: "text", term: "IFOOD" } }).ok, true);
+  });
+
   it("accepts a cursor when only the page size changed", () => {
     const cursor = encodeCursor({ localDate: "2026-06-15", id: "t-1" }, { ...FILTER, limit: 10 });
 

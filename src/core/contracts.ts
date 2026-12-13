@@ -10,6 +10,7 @@ import type { Account } from "./account.ts";
 import type { Bill } from "./bill.ts";
 import type { CategoryId } from "./category.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
+import type { TransactionSearch } from "./transaction-search.ts";
 import type { InvestmentPosition } from "./investment.ts";
 
 
@@ -135,6 +136,7 @@ export type TransactionFilter = {
   readonly maxAmountCents?: number;
   readonly accountType?: Account["type"];
   readonly accountSubtype?: string;
+  readonly search?: TransactionSearch;
   readonly limit?: number;
   readonly after?: { readonly localDate: string; readonly id: string };
 };

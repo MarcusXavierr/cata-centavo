@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { aggregate } from "../../src/core/aggregate.ts";
+import { aggregate, GROUP_BY, type TransactionGroup } from "../../src/core/aggregate.ts";
+import { CATEGORIES } from "../../src/core/category.ts";
 import { derived } from "../fakes/transaction-builder.ts";
 
 const TODAY = "2026-06-30";
+
+function groupKey(group: TransactionGroup): string | null | undefined {
+  if (group.kind === "others") {
+    return undefined;
+  }
+  return group.key;
+}
 
 describe("aggregate", () => {
   it("rolls children up into their top-level parent", () => {
     const result = aggregate([derived({ categoryId: "200100000", amountCents: -5_000 })], TODAY);
 
-    assert.deepEqual(result.groups.map((group) => group.categoryId), ["20000000"]);
+    assert.deepEqual(result.groups.map((group) => groupKey(group)), ["20000000"]);
   });
 
   it("does not count paying the card bill as spending or income", () => {
@@ -31,7 +39,7 @@ describe("aggregate", () => {
   it("still lists an excluded transfer as a group", () => {
     const result = aggregate([derived({ categoryId: "05100000", amountCents: -10_000 })], TODAY);
 
-    assert.deepEqual(result.groups.map((group) => group.categoryId), ["05000000"]);
+    assert.deepEqual(result.groups.map((group) => groupKey(group)), ["05000000"]);
   });
 
   it("counts a payment to another person as spending", () => {
@@ -78,7 +86,7 @@ describe("aggregate", () => {
       derived({ id: "c", categoryId: "01000000", amountCents: 9_000 }),
     ], TODAY);
 
-    const byCategory = new Map(result.groups.map((group) => [group.categoryId, group]));
+    const byCategory = new Map(result.groups.map((group) => [groupKey(group), group]));
     assert.equal(byCategory.get("11000000")?.count, 2);
     assert.equal(byCategory.get("11000000")?.totalCents, -3_000);
     assert.equal(byCategory.get("01000000")?.count, 1);
@@ -118,13 +126,13 @@ describe("aggregate", () => {
     ], TODAY);
 
     assert.equal(result.groups.length, 2);
-    assert.ok(result.groups.some((group) => group.categoryId === null));
+    assert.ok(result.groups.some((group) => groupKey(group) === null));
   });
 
   it("groups a row nothing could categorize without dropping its amount", () => {
     const result = aggregate([derived({ categoryId: "88888888", category: null, categorySrc: null, amountCents: -7_000 })], TODAY);
 
-    assert.deepEqual(result.groups.map((group) => group.categoryId), [null]);
+    assert.deepEqual(result.groups.map((group) => groupKey(group)), [null]);
     assert.equal(result.groups[0]?.totalCents, -7_000);
     assert.equal(result.spentCents, 7_000);
   });
@@ -142,6 +150,145 @@ describe("aggregate", () => {
       derived({ id: "big", categoryId: "09000000", amountCents: -900 }),
     ], TODAY);
 
-    assert.deepEqual(result.groups.map((group) => group.categoryId), ["09000000", "11000000"]);
+    assert.deepEqual(result.groups.map((group) => groupKey(group)), ["09000000", "11000000"]);
+  });
+
+  it("splits each group into spent and received with the same rule as the totals", () => {
+    const result = aggregate([
+      derived({ id: "buy", categoryId: "11000000", amountCents: -10_000 }),
+      derived({ id: "refund", categoryId: "11000000", amountCents: 4_000 }),
+      derived({ id: "own", categoryId: "04000000", amountCents: -50_000 }),
+      derived({ id: "bill", categoryId: "05100000", amountCents: -20_000 }),
+      derived({ id: "later", categoryId: "11000000", localDate: "2026-07-10", amountCents: -3_000 }),
+    ], TODAY);
+
+    const money = new Map(result.groups.map((group) => [groupKey(group), [group.spentCents, group.receivedCents, group.totalCents, group.count]]));
+    assert.deepEqual(money.get("11000000"), [10_000, 4_000, -9_000, 3]);
+    assert.deepEqual(money.get("04000000"), [0, 0, -50_000, 1]);
+    assert.deepEqual(money.get("05000000"), [0, 0, -20_000, 1]);
+  });
+
+  const KEY_CASES: readonly {
+    readonly name: string;
+    readonly groupBy: (typeof GROUP_BY)[keyof typeof GROUP_BY];
+    readonly rows: readonly ReturnType<typeof derived>[];
+    readonly keys: readonly (string | null)[];
+  }[] = [
+    {
+      name: "month keys on the Sao Paulo day's year and month, in calendar order",
+      groupBy: GROUP_BY.month,
+      rows: [derived({ id: "b", localDate: "2026-03-31", amountCents: -100 }), derived({ id: "a", localDate: "2026-01-01", amountCents: -900 }), derived({ id: "c", localDate: "2026-03-01" })],
+      keys: ["2026-01", "2026-03"],
+    },
+    {
+      name: "merchant keys on the normalized description, largest spending first",
+      groupBy: GROUP_BY.merchant,
+      rows: [derived({ id: "a", descriptionNorm: "UBER", amountCents: -100 }), derived({ id: "b", descriptionNorm: "IFOOD", amountCents: -900 }), derived({ id: "c", descriptionNorm: "SALARIO", amountCents: 99_000 })],
+      keys: ["IFOOD", "UBER", "SALARIO"],
+    },
+    {
+      name: "counterparty keys on the document, with no document as its own null group",
+      groupBy: GROUP_BY.counterparty,
+      rows: [derived({ id: "a", document: null, amountCents: -100 }), derived({ id: "b", document: "12345678000190", amountCents: -900 })],
+      keys: ["12345678000190", null],
+    },
+    {
+      name: "account keys on the account id",
+      groupBy: GROUP_BY.account,
+      rows: [derived({ id: "a", accountId: "acc-2", amountCents: -900 }), derived({ id: "b", accountId: "acc-1", amountCents: -100 })],
+      keys: ["acc-2", "acc-1"],
+    },
+    {
+      name: "spending ties are broken by key",
+      groupBy: GROUP_BY.merchant,
+      rows: [derived({ id: "a", descriptionNorm: "ZETA", amountCents: -100 }), derived({ id: "b", descriptionNorm: "ALFA", amountCents: -100 })],
+      keys: ["ALFA", "ZETA"],
+    },
+  ];
+
+  for (const { name, groupBy, rows, keys } of KEY_CASES) {
+    it(`groups by axis: ${name}`, () => {
+      assert.deepEqual(aggregate(rows, TODAY, groupBy).groups.map(groupKey), keys);
+    });
+  }
+
+  it("names a counterparty after its most recent known name", () => {
+    const rows = [
+      derived({ id: "z", document: "12345678000190", localDate: "2026-01-01", counterpartyName: "OLD NAME, HIGHER ID" }),
+      derived({ id: "b", document: "12345678000190", localDate: "2026-05-01", counterpartyName: "SAME DAY, LOWER ID" }),
+      derived({ id: "c", document: "12345678000190", localDate: "2026-05-01", counterpartyName: "NEW NAME" }),
+      derived({ id: "d", document: "12345678000190", localDate: "2026-06-01", counterpartyName: null }),
+      derived({ id: "y", document: "22222222000122", localDate: "2026-05-01", counterpartyName: "SECOND, HIGHER ID", amountCents: -500 }),
+      derived({ id: "x", document: "22222222000122", localDate: "2026-05-01", counterpartyName: "SECOND, LOWER ID", amountCents: -500 }),
+      derived({ id: "e", document: "99999999000199", counterpartyName: null, amountCents: -1 }),
+    ];
+    const names = aggregate(rows, TODAY, GROUP_BY.counterparty).groups.map((group) => group.kind === "keyed" && group.name);
+
+    assert.deepEqual(names, ["NEW NAME", "SECOND, HIGHER ID", null]);
+  });
+
+  it("leaves the no-counterparty group unnamed even when a row without a document carries a payee name", () => {
+    const rows = [derived({ id: "a", document: null, counterpartyName: "JOAO DA SILVA" }), derived({ id: "b", document: null, counterpartyName: null })];
+    const [group] = aggregate(rows, TODAY, GROUP_BY.counterparty).groups;
+
+    assert.deepEqual(group?.kind === "keyed" && [group.key, group.name, group.count], [null, null, 2]);
+  });
+
+  it("leaves other axes unnamed", () => {
+    const [group] = aggregate([derived({ counterpartyName: "SOMEONE" })], TODAY, GROUP_BY.merchant).groups;
+
+    assert.equal(group?.kind === "keyed" && group.name, null);
+  });
+
+  const CAP_CASES: readonly { readonly merchants: number; readonly groups: number; readonly folded: number | undefined }[] = [
+    { merchants: 20, groups: 20, folded: undefined },
+    { merchants: 21, groups: 21, folded: 1 },
+    { merchants: 30, groups: 21, folded: 10 },
+  ];
+
+  for (const { merchants, groups, folded } of CAP_CASES) {
+    it(`caps ${merchants} merchants at twenty plus others`, () => {
+      const rows = Array.from({ length: merchants }, (_, index) => derived({ id: `t-${index}`, descriptionNorm: `M${String(index).padStart(2, "0")}`, amountCents: -(index + 1) * 100 }));
+      const result = aggregate(rows, TODAY, GROUP_BY.merchant).groups;
+      const last = result.at(-1);
+
+      assert.equal(result.length, groups);
+      assert.equal(last?.kind === "others" && last.groupCount, folded ?? false);
+    });
+  }
+
+  it("does not cap category or account", () => {
+    const accounts = Array.from({ length: 25 }, (_, index) => derived({ id: `t-${index}`, accountId: `acc-${index}`, amountCents: -100 }));
+    const categories = [...Object.values(CATEGORIES).map(({ id }, index) => derived({ id: `c-${index}`, categoryId: id, amountCents: -100 })), derived({ id: "none", categoryId: null })];
+
+    assert.equal(aggregate(accounts, TODAY, GROUP_BY.account).groups.length, 25);
+    assert.equal(aggregate(categories, TODAY).groups.length, categories.length);
+    assert.ok(categories.length > 20);
+  });
+
+  it("breaks a category tie by key, uncategorized first", () => {
+    const result = aggregate([
+      derived({ id: "b", categoryId: "11000000", amountCents: -100 }),
+      derived({ id: "a", categoryId: "09000000", amountCents: -100 }),
+      derived({ id: "n", categoryId: null, amountCents: 100 }),
+    ], TODAY);
+
+    assert.deepEqual(result.groups.map(groupKey), [null, "09000000", "11000000"]);
+  });
+
+  it("folds the smallest spenders into others with summed money and the overall top ten sample", () => {
+    const leaders = Array.from({ length: 20 }, (_, index) => derived({ id: `lead-${index}`, descriptionNorm: `LEADER ${String(index).padStart(2, "0")}`, amountCents: -100_000 }));
+    const small = Array.from({ length: 3 }, (_, index) => Array.from({ length: 4 }, (__, row) => derived({
+      id: `g${index}-r${row}`, descriptionNorm: `SMALL ${index}`, amountCents: -(index * 10 + row + 1),
+    }))).flat();
+    const others = aggregate([...leaders, ...small, derived({ id: "g0-refund", descriptionNorm: "SMALL 0", amountCents: 5 })], TODAY, GROUP_BY.merchant).groups.at(-1);
+
+    assert.ok(others?.kind === "others");
+    assert.equal(others.groupCount, 3);
+    assert.equal(others.count, 13);
+    assert.equal(others.spentCents, 1 + 2 + 3 + 4 + 11 + 12 + 13 + 14 + 21 + 22 + 23 + 24);
+    assert.equal(others.receivedCents, 5);
+    assert.equal(others.totalCents, 5 - others.spentCents);
+    assert.deepEqual(others.sampleIds, ["g2-r3", "g2-r2", "g2-r1", "g2-r0", "g1-r3", "g1-r2", "g1-r1", "g1-r0", "g0-refund", "g0-r3"]);
   });
 });
