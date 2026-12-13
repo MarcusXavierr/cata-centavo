@@ -12,6 +12,7 @@ import type { CategoryId } from "./category.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
 import type { InvestmentPosition } from "./investment.ts";
+import type { LoanContract } from "./loan.ts";
 
 
 
@@ -119,6 +120,8 @@ export type Bank = {
   getConsent(connectionId: string): Promise<Consent | null>;
   /** Every active investment position on one connection. */
   getInvestments(connectionId: string): Promise<readonly InvestmentPosition[]>;
+  /** Every loan, financing and overdraft contract on one connection, settled ones included. */
+  getLoans(connectionId: string): Promise<readonly LoanContract[]>;
 };
 
 

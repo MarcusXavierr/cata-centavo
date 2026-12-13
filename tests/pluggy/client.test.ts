@@ -16,6 +16,7 @@ import {
 import { fakeFetch, fakeJwt, json, type FakeFetch, type Handler } from "../fakes/fake-fetch.ts";
 import { fixedClock, type FixedClock } from "../fakes/fixed-clock.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
+import { ACTIVE_LOAN, loanRow, loansPage } from "../fakes/pluggy-loans.ts";
 
 const NOW = new Date("2026-07-25T12:00:00.000Z");
 const ID = "aaaaaaaa-1111-2222-3333-444444444444";
@@ -595,8 +596,8 @@ describe("createPluggyClient", () => {
 
     await assert.rejects(client.getInvestments(ID), (error: unknown) => {
       assert.ok(error instanceof ResponseShapeError);
-      assert.match(error.message, /Investment duplicated/u);
-      assert.match(error.message, new RegExp(`connection ${ID}`));
+      assert.match(error.message, /id duplicated was already seen/u);
+      assert.match(error.message, new RegExp(`investments ${ID}`));
       return true;
     });
   });
@@ -670,7 +671,7 @@ describe("createPluggyClient", () => {
       await assert.rejects(client.getInvestments(ID), (error: unknown) => {
         assert.ok(error instanceof ResponseShapeError);
         assert.match(error.message, new RegExp(`page ${metadataCase.expectedPage}`));
-        assert.match(error.message, new RegExp(`connection ${ID}`));
+        assert.match(error.message, new RegExp(`investments ${ID}`));
         return true;
       });
       const investmentRequests = fetch.requests.filter((request) => new URL(request.url).pathname === "/investments");
@@ -743,6 +744,138 @@ describe("createPluggyClient", () => {
       });
 
       await assert.rejects(client.getInvestments(ID), (error: Error) => {
+        assert.match(error.message, failureCase.message);
+        return true;
+      });
+    });
+  }
+
+  function loanBody(id: string): unknown {
+    return loanRow(ACTIVE_LOAN, { id });
+  }
+
+  function loanHarness(pages: (requestedPage: number) => unknown): Harness {
+    return harness((request) => {
+      if (isAuth(request)) {
+        return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+      }
+      const url = new URL(request.url);
+      if (url.pathname === `/items/${ID}`) {
+        return json(itemBody(ID));
+      }
+      return json(pages(Number(url.searchParams.get("page"))));
+    });
+  }
+
+  it("gets every loan page concurrently with its item, mapped onto the connection", async () => {
+    const itemResponse = Promise.withResolvers<Response>();
+    let itemRequestStarted = false;
+    const { client, fetch } = harness((request) => {
+      if (isAuth(request)) {
+        return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+      }
+      const url = new URL(request.url);
+      if (url.pathname === `/items/${ID}`) {
+        itemRequestStarted = true;
+        return itemResponse.promise;
+      }
+      assert.equal(url.pathname, "/loans");
+      if (!itemRequestStarted) {
+        throw new Error("the initial loan page was requested before the item");
+      }
+      itemResponse.resolve(json(itemBody(ID)));
+      const page = Number(url.searchParams.get("page"));
+      return json(loansPage([loanBody(`loan-${page}`)], page, 3));
+    });
+
+    const loans = await client.getLoans(ID);
+
+    assert.deepEqual(loans.map(({ id, connectionId, institution }) => ({ id, connectionId, institution })), [
+      { id: "loan-1", connectionId: ID, institution: "Nubank" },
+      { id: "loan-2", connectionId: ID, institution: "Nubank" },
+      { id: "loan-3", connectionId: ID, institution: "Nubank" },
+    ]);
+    assert.deepEqual(
+      fetch.requests.map((request) => new URL(request.url)).filter((url) => url.pathname === "/loans").map((url) => url.search),
+      [1, 2, 3].map((page) => `?itemId=${ID}&pageSize=500&page=${page}`),
+    );
+    assert.equal(fetch.requests.filter((request) => new URL(request.url).pathname === `/items/${ID}`).length, 1);
+  });
+
+  it("rejects duplicate loan ids across pages", async () => {
+    const { client } = loanHarness((page) => loansPage([loanBody("duplicated")], page, 2));
+
+    await assert.rejects(client.getLoans(ID), (error: unknown) => {
+      assert.ok(error instanceof ResponseShapeError);
+      assert.match(error.message, /id duplicated was already seen/u);
+      assert.match(error.message, new RegExp(`loans ${ID}`));
+      return true;
+    });
+  });
+
+  const LOAN_METADATA_CASES: readonly {
+    readonly name: string;
+    readonly expectedPage: number;
+    readonly response: (requestedPage: number) => unknown;
+  }[] = [
+    { name: "the first page reports a different page", expectedPage: 1, response: () => loansPage([], 2, 1) },
+    { name: "total is fractional", expectedPage: 1, response: () => ({ ...loansPage([], 1, 1), total: 0.5 }) },
+    { name: "total is negative", expectedPage: 1, response: () => ({ ...loansPage([], 1, 1), total: -1 }) },
+    { name: "totalPages is fractional", expectedPage: 1, response: () => loansPage([], 1, 1.5) },
+    { name: "totalPages is less than one", expectedPage: 1, response: () => loansPage([], 1, 0) },
+    {
+      name: "a later page changes total",
+      expectedPage: 2,
+      response: (page) => ({ ...loansPage([loanBody(`loan-${page}`)], page, 2), total: 1 + page }),
+    },
+    {
+      name: "a later page changes totalPages",
+      expectedPage: 2,
+      response: (page) => ({ ...loansPage([loanBody(`loan-${page}`)], page, page + 1), total: 2 }),
+    },
+    { name: "a later page reports a different page", expectedPage: 2, response: (page) => loansPage([loanBody(`loan-${page}`)], page * page, 2) },
+  ];
+
+  for (const metadataCase of LOAN_METADATA_CASES) {
+    it(`rejects loan metadata when ${metadataCase.name}`, async () => {
+      const { client } = loanHarness(metadataCase.response);
+
+      await assert.rejects(client.getLoans(ID), (error: unknown) => {
+        assert.ok(error instanceof ResponseShapeError);
+        assert.match(error.message, new RegExp(`loans ${ID}: page ${metadataCase.expectedPage}`));
+        return true;
+      });
+    });
+  }
+
+  it("accepts an empty single-page loan response", async () => {
+    const { client } = loanHarness(() => loansPage([], 1, 1));
+
+    assert.deepEqual(await client.getLoans(ID), []);
+  });
+
+  const LOAN_FAILURE_CASES: readonly { readonly name: string; readonly failing: string; readonly message: RegExp }[] = [
+    { name: "the connection read", failing: `/items/${ID}`, message: new RegExp(`connection ${ID}`) },
+    { name: "the loan page", failing: "/loans", message: new RegExp(`loans ${ID}`) },
+  ];
+
+  for (const failureCase of LOAN_FAILURE_CASES) {
+    it(`identifies ${failureCase.name} when a loan request fails`, async () => {
+      const { client } = harness((request) => {
+        if (isAuth(request)) {
+          return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+        }
+        const url = new URL(request.url);
+        if (url.pathname === failureCase.failing) {
+          return json({ message: "unavailable" }, 500);
+        }
+        if (url.pathname === `/items/${ID}`) {
+          return json(itemBody(ID));
+        }
+        return json(loansPage([], 1, 1));
+      });
+
+      await assert.rejects(client.getLoans(ID), (error: Error) => {
         assert.match(error.message, failureCase.message);
         return true;
       });

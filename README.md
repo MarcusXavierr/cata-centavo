@@ -128,6 +128,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 - A credit card's `usedCredit` figure is not what the card owes this month. It mixes the current billing cycle with instalments that have not been charged yet, and will not match what a banking app shows. `getBillSummary` answers that question instead, and it answers with a range rather than one number.
 - An instalment plan is put back together from the rows in the cache, so a purchase whose first instalments were never cached can say what is left to pay but not what it cost. `listInstalmentPlans` leaves that figure out instead of guessing at it.
 - An investment position tells you what it is worth now and nothing about how it got there. Pluggy returns fields that look like cost and profit, but they are not defined the same way across position types, so publishing one as a return would give a precise-looking wrong answer. `getInvestments` also leaves currencies apart: no conversion, and no total across them.
+- A loan says how much the next instalment is, but not when it falls due. The bank sends no such date, so `getLoans` gives the contract's end date and the next amount rather than a date it worked out itself. A CET of zero means the bank did not report one, and it comes back as unknown, not as free credit. Loans are also left out of `getBalance` for now.
 
 ## Tools
 
@@ -152,6 +153,9 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 
 **Investments**
 - `getInvestments`: active investment positions across your connections, with balances and totals per currency.
+
+**Loans**
+- `getLoans`: loan, financing and overdraft contracts across your connections, with outstanding balances, the next instalment amount, CET and totals per currency.
 
 **Categories**
 - `setCategory`: corrects the category of specific transactions.

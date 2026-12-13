@@ -1,6 +1,7 @@
 import type { Account } from "../../src/core/account.ts";
 import type { Bill } from "../../src/core/bill.ts";
 import type { InvestmentPosition } from "../../src/core/investment.ts";
+import type { LoanContract } from "../../src/core/loan.ts";
 import type { Bank, Connection, Consent } from "../../src/core/contracts.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
 import { AuthError, NotFoundError } from "../../src/pluggy/errors.ts";
@@ -11,6 +12,7 @@ export type FakeBankOptions = {
   readonly transactions?: Readonly<Record<string, readonly Transaction[]>>;
   readonly bills?: Readonly<Record<string, readonly Bill[]>>;
   readonly investments?: Readonly<Record<string, readonly InvestmentPosition[]>>;
+  readonly loans?: Readonly<Record<string, readonly LoanContract[]>>;
   /** When set, `verifyCredentials` rejects with an `AuthError` carrying it. */
   readonly credentialsRejected?: string;
   /** Ids that fail with something other than "not found". */
@@ -44,6 +46,7 @@ export function fakeBank(options: FakeBankOptions = {}): FakeBank {
   const consents = options.consents ?? {};
   const unreachableConsent = options.unreachableConsent ?? {};
   const investments = options.investments ?? {};
+  const loans = options.loans ?? {};
 
   const calls: string[] = [];
 
@@ -122,6 +125,13 @@ export function fakeBank(options: FakeBankOptions = {}): FakeBank {
       return investments[connectionId] ?? [];
     },
 
+    getLoans: async (connectionId) => {
+      calls.push(`loans:${connectionId}`);
+      throwIfUnreachable(connectionId);
+      answer(connectionId);
+      return loans[connectionId] ?? [];
+    },
+
     getConsent: async (connectionId) => {
       calls.push(`getConsent:${connectionId}`);
       throwIfConsentUnreachable(connectionId);
@@ -175,6 +185,28 @@ export function investmentPosition(id: string, overrides: Partial<InvestmentPosi
     balanceCents: 12_345,
     currency: "BRL",
     quantity: null,
+    ...overrides,
+  };
+}
+
+/** An open personal loan with a healthy BRL default. */
+export function loanContract(id: string, overrides: Partial<LoanContract> = {}): LoanContract {
+  return {
+    id,
+    connectionId: "conn-1",
+    institution: "Nubank",
+    productName: `Loan ${id}`,
+    productType: "CREDITO_PESSOAL_SEM_CONSIGNACAO",
+    kind: "loan",
+    currency: "BRL",
+    contractAmountCents: 120_000,
+    outstandingCents: 90_000,
+    balanceUpdatedAt: new Date("2026-12-12T09:00:00.000Z"),
+    nextInstalmentAmountCents: 30_000,
+    contractDueDate: "2027-04-10",
+    instalments: { total: 4, paid: 1, remaining: 3, overdue: 0 },
+    cetAnnualPercent: "23.4567",
+    effectiveRate: { periodicity: "YEARLY", fixedPercent: "21.3456", indexer: "PRE_FIXADO" },
     ...overrides,
   };
 }

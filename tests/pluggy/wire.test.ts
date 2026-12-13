@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { ACTIVE_LOAN, loanRow, OVERDRAFT, SETTLED_LOAN } from "../fakes/pluggy-loans.ts";
+import { LOAN_PAGE } from "../../src/pluggy/loan-wire.ts";
 import { CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
 
 function consentFixture(): unknown {
@@ -146,4 +148,38 @@ test("the investment page drops nested transactions", () => {
   });
 
   assert.equal("transactions" in parsed.results[0]!, false);
+});
+
+function loansFixture(): unknown {
+  return JSON.parse(readFileSync(new URL("../fixtures/loans-page.json", import.meta.url), "utf8"));
+}
+
+test("the loan page parses the synthetic fixture with the fields the mapper reads", () => {
+  const parsed = LOAN_PAGE.parse(loansFixture());
+
+  assert.deepEqual(parsed.results.map(({ id }) => id), [SETTLED_LOAN.id, ACTIVE_LOAN.id, OVERDRAFT.id]);
+  assert.deepEqual(parsed.results[2], {
+    id: OVERDRAFT.id,
+    productName: "Overdraft line",
+    type: "CHEQUE_ESPECIAL",
+    kind: "LOAN",
+    contractAmount: 500,
+    currencyCode: "BRL",
+    dueDate: "2027-01-15T03:00:00.000Z",
+    CET: 0,
+    nextInstallmentAmount: null,
+    installments: { totalNumberOfInstallments: 0, paidInstallments: 0, dueInstallments: 0, pastDueInstallments: 0 },
+    payments: { contractOutstandingBalance: 0, contractOutstandingBalanceUpdatedAt: null },
+    interestRates: [{ taxType: "NOMINAL", taxPeriodicity: "YEARLY", preFixedRate: 12.34567, referentialRateIndexerType: "PRE_FIXADO" }],
+  });
+});
+
+test("the loan page accepts a contract whose outstanding balance is unknown", () => {
+  assert.doesNotThrow(() => LOAN_PAGE.parse({ total: 1, totalPages: 1, page: 1, results: [loanRow(ACTIVE_LOAN, { outstanding: null })] }));
+});
+
+test("the loan page rejects a contract missing a required field", () => {
+  const withoutDueDate = Object.fromEntries(Object.entries(ACTIVE_LOAN).filter(([key]) => key !== "dueDate"));
+
+  assert.throws(() => LOAN_PAGE.parse({ total: 1, totalPages: 1, page: 1, results: [withoutDueDate] }), /dueDate/u);
 });

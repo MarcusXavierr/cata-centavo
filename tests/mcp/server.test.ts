@@ -9,6 +9,7 @@ import { tx } from "../fakes/transaction-builder.ts";
 import { normalizeDescription } from "../../src/core/description.ts";
 import { fakeSource } from "../fakes/fake-source.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
+import { ACTIVE_LOAN, loanRequests, OVERDRAFT, pluggyLoanSource, SETTLED_LOAN } from "../fakes/pluggy-loans.ts";
 import { createServer } from "../../src/mcp/server.ts";
 
 describe("MCP server", () => {
@@ -34,6 +35,7 @@ describe("MCP server", () => {
       "listTransactions",
       "getTransactionDetails",
       "getInvestments",
+      "getLoans",
       "setCategory",
       "setCounterpartyCategory",
       "listClosingDays",
@@ -123,6 +125,58 @@ describe("MCP server", () => {
     const listedSpent = listed.transactions.reduce((sum: number, { amount }: { amount: string }) => sum - Number(amount.replace(".", "")), 0);
     assert.equal(totals.spent, `${Math.trunc(listedSpent / 100)}.${String(listedSpent % 100).padStart(2, "0")}`);
     assert.equal(totals.groups.reduce((sum: number, { count }: { count: number }) => sum + count, 0), listed.transactions.length);
+
+    await client.close();
+    await server.close();
+  });
+
+  it("invokes getLoans through the assembled server and the real Pluggy client", async () => {
+    const { source, fetch } = pluggyLoanSource({
+      "conn-1": [SETTLED_LOAN, ACTIVE_LOAN],
+      "conn-2": [OVERDRAFT],
+      "conn-3": [],
+    });
+    const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    const result = await client.callTool({ name: "getLoans", arguments: {} });
+    const content = (result.content as { type: "text"; text: string }[])[0];
+    assert.ok(content !== undefined);
+
+    assert.equal(result.isError, undefined);
+    assert.deepEqual([...loanRequests(fetch)].sort(), [
+      "/loans?itemId=conn-1&pageSize=500&page=1",
+      "/loans?itemId=conn-2&pageSize=500&page=1",
+      "/loans?itemId=conn-3&pageSize=500&page=1",
+    ]);
+    assert.deepEqual(JSON.parse(content.text), {
+      contracts: [
+        {
+          id: ACTIVE_LOAN.id,
+          connectionId: "conn-1",
+          institution: "Nubank",
+          product: "Personal loan B",
+          productType: "CREDITO_PESSOAL_SEM_CONSIGNACAO",
+          kind: "loan",
+          currency: "BRL",
+          contractAmount: "1200.00",
+          outstanding: "1234.57",
+          nextInstalmentAmount: "345.68",
+          contractDueDate: "2027-04-10",
+          balanceUpdatedAt: "2026-12-12T09:00:00.000Z",
+          instalments: { total: 4, paid: 0, remaining: 4, overdue: 0 },
+          cetAnnualPercent: "23.4567",
+          effectiveRate: { periodicity: "YEARLY", fixedPercent: "21.3456", indexer: "PRE_FIXADO" },
+        },
+      ],
+      totals: [{ currency: "BRL", outstanding: "1234.57" }],
+      totalContracts: 1,
+      unavailable: [],
+    });
 
     await client.close();
     await server.close();
