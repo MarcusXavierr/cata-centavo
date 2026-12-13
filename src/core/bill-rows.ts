@@ -1,3 +1,4 @@
+import { wrappedInstalmentRowIds as findWrappedInstalmentRowIds } from "./instalment-wrap.ts";
 import { isSelfTransfer } from "./self-transfer.ts";
 import type { DerivedTransaction } from "./transaction.ts";
 
@@ -124,12 +125,9 @@ export function partitionBillRows(
 ): BillRowPartition {
   const openCycleRows: DerivedTransaction[] = [];
   const futureRows: DerivedTransaction[] = [];
-  const completedInstalmentDates = new Map<string, string>();
-  const wrappedInstalmentRowIds = new Set<string>();
+  const wrappedInstalmentRowIds = findWrappedInstalmentRowIds(rows);
 
   for (const row of rows) {
-    trackInstalmentHistory(row, completedInstalmentDates, wrappedInstalmentRowIds);
-
     if (belongsToOpenBill(row, openBillId)) {
       openCycleRows.push(row);
       continue;
@@ -148,39 +146,6 @@ export function partitionBillRows(
   }
 
   return { openCycleRows, futureRows, wrappedInstalmentRowIds };
-}
-
-/**
- * Marks a counter that restarted after the same raw description completed.
- *
- * This has a designed false positive: if two separate instalment purchases
- * share a description and the first one completed, the second one's real
- * remainder is zeroed. The feed has no plan identifier that can separate them.
- */
-function trackInstalmentHistory(
-  row: DerivedTransaction,
-  completedInstalmentDates: Map<string, string>,
-  wrappedInstalmentRowIds: Set<string>,
-): void {
-  const completedDate = completedInstalmentDates.get(row.description);
-  if (completedDate !== undefined && completedDate < row.localDate) {
-    wrappedInstalmentRowIds.add(row.id);
-  }
-
-  if (!isCompletedInstalment(row)) {
-    return;
-  }
-
-  if (completedDate === undefined || row.localDate < completedDate) {
-    completedInstalmentDates.set(row.description, row.localDate);
-  }
-}
-
-function isCompletedInstalment(row: DerivedTransaction): boolean {
-  if (row.instalmentNumber === null || row.instalmentTotal === null) {
-    return false;
-  }
-  return row.instalmentNumber === row.instalmentTotal;
 }
 
 function belongsToOpenBill(row: DerivedTransaction, openBillId: string | null): boolean {

@@ -9,6 +9,7 @@ import { todayIn } from "../../core/date.ts";
 import { deriveInstalmentPlans } from "../../core/instalment-plans.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
 import type { Source } from "../source.ts";
+import { connectionsToLoad } from "./connections.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { serializeResponse, type CardPlans } from "./instalment-plans-format.ts";
 
@@ -131,21 +132,6 @@ function prepare(deps: ToolDeps, rawInput: unknown, startedAt: number): Prepared
     };
   }
   return { ok: true, input: parsed.data, source, reader };
-}
-
-/**
- * An unknown `connectionId` narrows to nothing rather than to every connection:
- * loading the lot would answer a question the caller did not ask. The empty
- * load is what earns the readable notice further down.
- */
-function connectionsToLoad(source: ReadySource, connectionId: string | undefined): readonly string[] {
-  if (connectionId === undefined) {
-    return source.connections;
-  }
-  if (source.connections.includes(connectionId)) {
-    return [connectionId];
-  }
-  return [];
 }
 
 /**
