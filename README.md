@@ -143,7 +143,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 - `compareSpending`: what changed between two periods, group by group: spending in each, the difference, which merchants are new or gone, and the days each period covers.
 - `listTransactions`: individual transactions over a date range, paged.
 - Both take an optional `search`: part of a description (accents and case don't matter) or a CPF/CNPJ.
-- `summarizeTransactions` and `compareSpending` count credit card purchases by bill: each bill counts in the month most of its days fall in, so the bill from 9 November to 8 December is November's. This applies to whole calendar months; `cardsBy: "date"` counts cards by purchase date instead.
+- `summarizeTransactions` and `compareSpending` count credit card purchases by bill: a bill closing on the 16th or later counts in its closing month, and one closing earlier counts in the month before, so the bill from 9 November to 8 December is November's. This applies to whole calendar months; `cardsBy: "date"` counts cards by purchase date instead.
 - `getTransactionDetails`: full details for a bounded set of transaction ids.
 - `listRecurringPayments`: subscriptions, fixed bills and regular income found in the cached transactions, with each one's cadence, typical amount, the old price when it went up, and the date the next charge is due.
 
