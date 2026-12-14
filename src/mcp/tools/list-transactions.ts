@@ -8,7 +8,7 @@ import { toDecimal } from "../format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { listTransactionsInput, toTransactionFilter, validationMessage, type ListTransactionsInput } from "./transaction-input.ts";
 
-export const LIST_TRANSACTIONS_DESCRIPTION = `Lists individual transactions over a date range with a bounded page size.
+export const LIST_TRANSACTIONS_DESCRIPTION = `Lists individual transactions over a date range with a bounded page size. To know how much went to or came from something, use getTransactions instead of adding up these rows.
 
 Use this tool when:
 - You need the descriptions, amounts and ids behind an aggregate.
