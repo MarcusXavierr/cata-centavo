@@ -10,6 +10,7 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0004](0004-loans-are-contracts-not-accounts.md) | Loans are contracts reached through getLoans, not LOAN accounts | accepted |
 | [0005](0005-detect-recurring-payments-locally.md) | Detect recurring payments locally from the cache instead of Pluggy's recurring-payments endpoint (refines 0001 §14.2) | accepted |
 | [0006](0006-compare-spending-between-periods.md) | Compare spending between two periods by joining uncapped groups on spent only (refines 0002) | accepted |
+| [0007](0007-investment-history-includes-withdrawn-positions.md) | Investment history walks withdrawn positions too (refines 0001 §16.1's liquidated-investment filter for listInvestmentTransactions) | accepted |
 | [0008](0008-self-transfers-by-owner-cpf.md) | Recognise self-transfers by the owner's CPF as a derivation branch, storing only the CPF in data.db (refines 0001 §10 and §12.3) | accepted |
 | [0009](0009-one-instalment-identity-for-bills-plans-and-recurrences.md) | One instalment identity for the bill summary, the plan list and recurring payments (refines 0005 and 0001 §14.3) | accepted |
 | [0010](0010-count-card-spending-by-bill.md) | Count credit card spending by the bill it landed on (refines 0006 and 0002) | accepted |
