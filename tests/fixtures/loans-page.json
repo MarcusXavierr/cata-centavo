@@ -1,0 +1,270 @@
+{
+  "total": 3,
+  "totalPages": 1,
+  "page": 1,
+  "results": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "itemId": "00000000-0000-4000-8000-0000000000a1",
+      "contractNumber": "000000000000000000000001",
+      "ipocCode": "00000000000000000000000000000000000000000000000000001",
+      "productName": "Personal loan A",
+      "type": "CREDITO_PESSOAL_SEM_CONSIGNACAO",
+      "kind": "LOAN",
+      "productSubTypeCategory": null,
+      "hasInsuranceContracted": false,
+      "totalRemainingAmount": 0,
+      "nextInstallmentAmount": 0,
+      "date": "2026-01-05T03:00:00.000Z",
+      "contractDate": "2026-01-05T03:00:00.000Z",
+      "disbursementDates": null,
+      "settlementDate": "2026-06-10T03:00:00.000Z",
+      "contractAmount": 900,
+      "currencyCode": "BRL",
+      "dueDate": "2026-06-10T03:00:00.000Z",
+      "installmentPeriodicity": "MONTHLY",
+      "installmentPeriodicityAdditionalInfo": null,
+      "firstInstallmentDueDate": "2026-04-10T03:00:00.000Z",
+      "CET": 0.234567,
+      "amortizationScheduled": "PRICE",
+      "amortizationScheduledAdditionalInfo": "NA",
+      "cnpjConsignee": null,
+      "interestRates": [
+        {
+          "additionalInfo": "NA",
+          "calculation": "30/360",
+          "interestRateType": "COMPOSTO",
+          "postFixedRate": null,
+          "preFixedRate": 0.19,
+          "referentialRateIndexerAdditionalInfo": null,
+          "referentialRateIndexerSubType": null,
+          "referentialRateIndexerType": "PRE_FIXADO",
+          "taxPeriodicity": "YEARLY",
+          "taxType": "NOMINAL"
+        },
+        {
+          "additionalInfo": "NA",
+          "calculation": "30/360",
+          "interestRateType": "COMPOSTO",
+          "postFixedRate": null,
+          "preFixedRate": 0.213456,
+          "referentialRateIndexerAdditionalInfo": null,
+          "referentialRateIndexerSubType": null,
+          "referentialRateIndexerType": "PRE_FIXADO",
+          "taxPeriodicity": "YEARLY",
+          "taxType": "EFFECTIVE"
+        }
+      ],
+      "contractedFees": [],
+      "contractedFinanceCharges": [
+        {
+          "additionalInfo": "NA",
+          "rate": 0.01,
+          "type": "JUROS_MORA_ATRASO"
+        }
+      ],
+      "warranties": [],
+      "installments": {
+        "contractRemainingNumber": 0,
+        "dueInstallments": 0,
+        "paidInstallments": 3,
+        "pastDueInstallments": 0,
+        "totalNumberOfInstallments": 3,
+        "typeContractRemaining": "MONTH",
+        "typeNumberOfInstallments": "MONTH",
+        "balloonPayments": null
+      },
+      "payments": {
+        "contractOutstandingBalance": 0,
+        "contractOutstandingBalanceUpdatedAt": "2026-06-10T09:00:00.000Z",
+        "releases": [
+          {
+            "currencyCode": "BRL",
+            "installmentId": "00000000-0000-4000-8000-000000000101",
+            "isOverParcelPayment": false,
+            "paidAmount": 310.1234,
+            "paidDate": "2026-04-10T03:00:00.000Z",
+            "overParcel": {
+              "charges": [{ "additionalInfo": "NA", "amount": 0, "type": "IOF_POR_ATRASO" }],
+              "fees": []
+            }
+          }
+        ]
+      },
+      "createdAt": "2026-01-05T09:00:00.000Z",
+      "updatedAt": "2026-06-10T09:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "itemId": "00000000-0000-4000-8000-0000000000a1",
+      "contractNumber": "000000000000000000000002",
+      "ipocCode": "00000000000000000000000000000000000000000000000000002",
+      "productName": "Personal loan B",
+      "type": "CREDITO_PESSOAL_SEM_CONSIGNACAO",
+      "kind": "LOAN",
+      "productSubTypeCategory": null,
+      "hasInsuranceContracted": false,
+      "totalRemainingAmount": 1382.7156,
+      "nextInstallmentAmount": 345.6789,
+      "date": "2026-11-05T03:00:00.000Z",
+      "contractDate": "2026-11-05T03:00:00.000Z",
+      "disbursementDates": null,
+      "settlementDate": null,
+      "contractAmount": 1200,
+      "currencyCode": "BRL",
+      "dueDate": "2027-04-10T03:00:00.000Z",
+      "installmentPeriodicity": "MONTHLY",
+      "installmentPeriodicityAdditionalInfo": null,
+      "firstInstallmentDueDate": "2027-01-10T03:00:00.000Z",
+      "CET": 0.234567,
+      "amortizationScheduled": "PRICE",
+      "amortizationScheduledAdditionalInfo": "NA",
+      "cnpjConsignee": null,
+      "interestRates": [
+        {
+          "additionalInfo": "NA",
+          "calculation": "30/360",
+          "interestRateType": "COMPOSTO",
+          "postFixedRate": null,
+          "preFixedRate": 0.19,
+          "referentialRateIndexerAdditionalInfo": null,
+          "referentialRateIndexerSubType": null,
+          "referentialRateIndexerType": "PRE_FIXADO",
+          "taxPeriodicity": "YEARLY",
+          "taxType": "NOMINAL"
+        },
+        {
+          "additionalInfo": "NA",
+          "calculation": "30/360",
+          "interestRateType": "COMPOSTO",
+          "postFixedRate": null,
+          "preFixedRate": 0.213456,
+          "referentialRateIndexerAdditionalInfo": null,
+          "referentialRateIndexerSubType": null,
+          "referentialRateIndexerType": "PRE_FIXADO",
+          "taxPeriodicity": "YEARLY",
+          "taxType": "EFFECTIVE"
+        }
+      ],
+      "contractedFees": [],
+      "contractedFinanceCharges": [
+        {
+          "additionalInfo": "NA",
+          "rate": 0.01,
+          "type": "JUROS_MORA_ATRASO"
+        }
+      ],
+      "warranties": [],
+      "installments": {
+        "contractRemainingNumber": 0,
+        "dueInstallments": 4,
+        "paidInstallments": 0,
+        "pastDueInstallments": 0,
+        "totalNumberOfInstallments": 4,
+        "typeContractRemaining": "MONTH",
+        "typeNumberOfInstallments": "MONTH",
+        "balloonPayments": null
+      },
+      "payments": {
+        "contractOutstandingBalance": 1234.565,
+        "contractOutstandingBalanceUpdatedAt": "2026-12-12T09:00:00.000Z",
+        "releases": []
+      },
+      "createdAt": "2026-11-05T09:00:00.000Z",
+      "updatedAt": "2026-12-12T09:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "itemId": "00000000-0000-4000-8000-0000000000a2",
+      "contractNumber": "000000000000000000000003",
+      "ipocCode": "00000000000000000000000000000000000000000000000000003",
+      "productName": "Overdraft line",
+      "type": "CHEQUE_ESPECIAL",
+      "kind": "LOAN",
+      "productSubTypeCategory": null,
+      "hasInsuranceContracted": null,
+      "totalRemainingAmount": null,
+      "nextInstallmentAmount": null,
+      "date": "2026-12-01T03:00:00.000Z",
+      "contractDate": "2026-12-01T03:00:00.000Z",
+      "disbursementDates": null,
+      "settlementDate": null,
+      "contractAmount": 500,
+      "currencyCode": "BRL",
+      "dueDate": "2027-01-15T03:00:00.000Z",
+      "installmentPeriodicity": "MONTHLY",
+      "installmentPeriodicityAdditionalInfo": null,
+      "firstInstallmentDueDate": null,
+      "CET": 0,
+      "amortizationScheduled": "WITHOUT_AMORTIZATION_SYSTEM",
+      "amortizationScheduledAdditionalInfo": null,
+      "cnpjConsignee": null,
+      "interestRates": [
+        {
+          "additionalInfo": "NA",
+          "calculation": "30/365",
+          "interestRateType": "COMPOSTO",
+          "postFixedRate": null,
+          "preFixedRate": 12.34567,
+          "referentialRateIndexerAdditionalInfo": "NA",
+          "referentialRateIndexerSubType": null,
+          "referentialRateIndexerType": "PRE_FIXADO",
+          "taxPeriodicity": "YEARLY",
+          "taxType": "NOMINAL"
+        }
+      ],
+      "contractedFees": [
+        {
+          "amount": 0,
+          "charge": "TAXA0",
+          "chargeType": "UNIQUE",
+          "code": "NA",
+          "name": "NA",
+          "rate": null
+        }
+      ],
+      "contractedFinanceCharges": [
+        {
+          "additionalInfo": null,
+          "rate": 0.01,
+          "type": "JUROS_REMUNERATORIOS_POR_ATRASO"
+        }
+      ],
+      "warranties": [],
+      "installments": {
+        "contractRemainingNumber": 0,
+        "dueInstallments": 0,
+        "paidInstallments": 0,
+        "pastDueInstallments": 0,
+        "totalNumberOfInstallments": 0,
+        "typeContractRemaining": "WITHOUT REMAINING PERIOD",
+        "typeNumberOfInstallments": "WITHOUT_TOTAL_PERIOD",
+        "balloonPayments": [
+          {
+            "dueDate": "2027-01-15T03:00:00.000Z",
+            "amount": { "value": 0, "currencyCode": "BRL" }
+          }
+        ]
+      },
+      "payments": {
+        "contractOutstandingBalance": 0,
+        "contractOutstandingBalanceUpdatedAt": null,
+        "releases": [
+          {
+            "currencyCode": "BRL",
+            "installmentId": "NA",
+            "isOverParcelPayment": false,
+            "paidAmount": 0,
+            "paidDate": "2026-12-01T03:00:00.000Z",
+            "overParcel": {
+              "charges": [{ "additionalInfo": null, "amount": 0, "type": "JUROS_REMUNERATORIOS_POR_ATRASO" }],
+              "fees": [{ "amount": 0, "code": "NA", "name": "NA" }]
+            }
+          }
+        ]
+      },
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-12T09:00:00.000Z"
+    }
+  ]
+}

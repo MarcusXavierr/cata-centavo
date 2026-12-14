@@ -16,6 +16,7 @@ import { registerListSources } from "./tools/sources.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
 import { registerGetTransactions, registerListTransactions } from "./tools/transactions.ts";
 import { registerGetInvestments } from "./tools/investments.ts";
+import { registerGetLoans } from "./tools/loans.ts";
 import { registerSetCategory, registerSetCounterpartyCategory } from "./tools/set-category.ts";
 
 /** Creates the MCP server and registers its financial tools. */
@@ -43,6 +44,7 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerListTransactions,
   registerGetTransactionDetails,
   registerGetInvestments,
+  registerGetLoans,
   registerSetCategory,
   registerSetCounterpartyCategory,
   registerListClosingDays,

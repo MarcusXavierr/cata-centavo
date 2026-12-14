@@ -109,7 +109,7 @@ export function toBill(bill: WireBill, account: Account): Bill {
   return {
     id: bill.id,
     closingDate: utcDayOrNull(bill.billClosingDate),
-    dueDate: utcDayOf(bill.dueDate),
+    dueDate: utcDayOf(bill.dueDate, "bill date"),
     totalCents: toCents(bill.totalAmount),
     currency: bill.totalAmountCurrencyCode ?? account.currency,
     minimumPaymentCents: toNullableCents(bill.minimumPaymentAmount),
@@ -123,13 +123,14 @@ function utcDayOrNull(value: string | null | undefined): string | null {
   if (value === null || value === undefined) {
     return null;
   }
-  return utcDayOf(value);
+  return utcDayOf(value, "bill date");
 }
 
-function utcDayOf(value: string): string {
+/** The UTC calendar day of a wire timestamp, `YYYY-MM-DD`. `what` names the field in the error. */
+export function utcDayOf(value: string, what: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    throw new ResponseShapeError(`Pluggy returned an invalid bill date: ${value}`);
+    throw new ResponseShapeError(`Pluggy returned an invalid ${what}: ${value}`);
   }
 
   const year = date.getUTCFullYear();

@@ -64,3 +64,25 @@ export function toCents(value: number): number {
   }
   return result;
 }
+
+/**
+ * A fraction (`1` = 100%) as a percent string, `0.234567` → `"23.4567"`. The
+ * decimal point moves on the digit string, so no binary float rounding leaks in.
+ * Nothing needs trimming: the shortest decimal form a number prints as never
+ * ends its fraction in zero, and moving the point keeps that true.
+ */
+export function fractionToPercent(value: number): string {
+  const { coefficient, decimalPlaces } = parseDecimalDigits(value);
+  let sign = "";
+  if (value < 0) {
+    sign = "-";
+  }
+
+  const places = decimalPlaces - 2;
+  if (places <= 0) {
+    return `${sign}${coefficient * 10n ** BigInt(-places)}`;
+  }
+
+  const digits = coefficient.toString().padStart(places + 1, "0");
+  return `${sign}${digits.slice(0, -places)}.${digits.slice(-places)}`;
+}
