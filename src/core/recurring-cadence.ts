@@ -4,7 +4,8 @@
  * `YYYY-MM-DD` strings, with `recurring-payments.ts` as its only caller.
  */
 
-import { calendarParts, daysBetween } from "./date.ts";
+import { calendarParts } from "./calendar.ts";
+import { daysBetween } from "./date.ts";
 
 export type Cadence = "weekly" | "monthly" | "yearly";
 

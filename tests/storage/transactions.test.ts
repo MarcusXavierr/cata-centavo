@@ -163,6 +163,10 @@ describe("query", () => {
     { name: "filters by normalized description substring", filter: { search: { kind: "text", term: "IFOOD" } }, ids: ["ifood"] },
     { name: "a document search ignores a description containing the same digits", filter: { search: { kind: "document", document: "12345678000190" } }, ids: ["pix-doc"] },
     { name: "a text search reaches digits inside a description", filter: { search: { kind: "text", term: "12345678000190" } }, ids: ["digits-in-text"] },
+    { name: "returns an undated account's rows outside the range and still bounds the others", filter: { from: "2026-06-01", to: "2026-06-30", undatedAccountIds: ["acc-card"] }, ids: ["jun-30", "jun-1", "card"] },
+    { name: "an empty undated list bounds every account", filter: { from: "2026-06-01", to: "2026-06-30", undatedAccountIds: [] }, ids: ["jun-30", "jun-1"] },
+    { name: "the other filters still apply to an undated account", filter: { from: "2026-06-01", to: "2026-06-30", undatedAccountIds: ["acc-card"], accountType: "BANK" }, ids: ["jun-30", "jun-1"] },
+    { name: "an undated account outside accountIds is not read", filter: { accountIds: ["acc-bank"], from: "2026-06-01", to: "2026-06-30", undatedAccountIds: ["acc-card"] }, ids: ["jun-30", "jun-1"] },
   ];
 
   for (const { name, filter, ids } of QUERY_CASES) {

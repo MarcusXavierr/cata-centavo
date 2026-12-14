@@ -123,12 +123,7 @@ function queryTransactions(db: DatabaseSync, filter: TransactionFilter): readonl
  * filter has to run outside, because it compares the derived value.
  */
 function buildQuery(filter: TransactionFilter): { readonly sql: string; readonly parameters: readonly (string | number)[] } {
-  const conditions = [
-    `t.account_id IN (${placeholders(filter.accountIds.length)})`,
-    "t.local_date >= ?",
-    "t.local_date <= ?",
-  ];
-  const parameters: (string | number)[] = [...filter.accountIds, filter.from, filter.to];
+  const { conditions, parameters } = accountAndDateConditions(filter);
   addAmountFilters(conditions, parameters, filter.minAmountCents, filter.maxAmountCents);
   addAccountFilters(conditions, parameters, filter.accountType, filter.accountSubtype);
   addKeysetFilter(conditions, parameters, filter.after);
@@ -172,6 +167,19 @@ function categoryCondition(categories: readonly CategoryFilterValue[]): { readon
     clauses.push(`${DERIVED_CATEGORY} IS NULL`);
   }
   return { sql: `(${clauses.join(" OR ")})`, parameters: ids };
+}
+
+/** An undated account is matched outright, so its rows come back whatever `from` and `to` say. */
+function accountAndDateConditions(filter: TransactionFilter): { readonly conditions: string[]; readonly parameters: Array<string | number> } {
+  // Stryker disable next-line ArrayDeclaration: SQLite reads an id list nothing matches the same as no list.
+  const undated = filter.undatedAccountIds ?? [];
+  let dates = "t.local_date >= ? AND t.local_date <= ?";
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: SQLite reads an empty IN list as false, so both forms match the same rows; this one keeps the SQL unchanged for callers with no undated account.
+  if (undated.length > 0) {
+    dates = `((${dates}) OR t.account_id IN (${placeholders(undated.length)}))`;
+  }
+  const conditions = [`t.account_id IN (${placeholders(filter.accountIds.length)})`, dates];
+  return { conditions, parameters: [...filter.accountIds, filter.from, filter.to, ...undated] };
 }
 
 function addAmountFilters(

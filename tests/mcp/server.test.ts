@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
+import { bill } from "../fakes/bill-builder.ts";
 import { investmentPosition } from "../fakes/fake-bank.ts";
 import { tx } from "../fakes/transaction-builder.ts";
 import { normalizeDescription } from "../../src/core/description.ts";
@@ -56,6 +57,8 @@ describe("MCP server", () => {
     assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
     const compareProperties = result.tools.find((tool) => tool.name === "compareSpending")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
     assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
+    assert.deepEqual(getProperties?.["cardsBy"]?.enum, ["bill", "date"]);
+    assert.deepEqual(compareProperties?.["cardsBy"]?.enum, ["bill", "date"]);
 
     await client.close();
     await server.close();
@@ -289,9 +292,63 @@ describe("MCP server", () => {
     assert.deepEqual(compared.groups.find((group: { merchant?: string }) => group.merchant === "UBER"), {
       merchant: "UBER", label: "UBER", status: "gone", spentA: "30.00", spentB: "0.00", change: "-30.00",
     });
-    assert.deepEqual(compared.periodA, { from: "2025-10-01", to: "2025-10-31", days: 31, spent: "95.00", spentPerDay: "3.06" });
-    assert.deepEqual(compared.periodB, { from: "2025-11-01", to: "2025-11-15", days: 15, spent: "125.90", spentPerDay: "8.39" });
+    const { cardsByNote, ...periodB } = compared.periodB;
+    assert.deepEqual(compared.periodA, { from: "2025-10-01", to: "2025-10-31", days: 31, spent: "95.00", spentPerDay: "3.06", cardsBy: "bill" });
+    assert.deepEqual(periodB, { from: "2025-11-01", to: "2025-11-15", days: 15, spent: "125.90", spentPerDay: "8.39", cardsBy: "date" });
+    assert.match(cardsByNote, /whole calendar months/u);
     assert.equal(compared.groups.length, 3);
+
+    await client.close();
+    await server.close();
+  });
+
+  it("counts a card purchase by the bill it landed on, end to end, and compareSpending still equals two summaries", async () => {
+    const card = (id: string, localDate: string, amountCents: number, billId: string) => tx({
+      id, accountId: "acc-2", connectionId: "conn-1", accountType: "CREDIT", accountSubtype: "CREDIT_CARD",
+      localDate, occurredAt: `${localDate}T15:00:00.000Z`, amountCents, categoryId: "11000000", billId,
+    });
+    const source = fakeSource({
+      transactions: {
+        "acc-1": [tx({ id: "pix", localDate: "2025-11-10", occurredAt: "2025-11-10T15:00:00.000Z", amountCents: -2_000, categoryId: "11000000" })],
+        "acc-2": [
+          card("sep-20", "2025-09-20", -1_000, "b-oct"),
+          card("oct-20", "2025-10-20", -3_000, "b-nov"),
+          card("nov-20", "2025-11-20", -10_000, "b-dec"),
+          card("dec-03", "2025-12-03", -5_000, "b-dec"),
+        ],
+      },
+      bills: {
+        "acc-2": [
+          bill({ id: "b-dec", closingDate: "2025-12-08", dueDate: "2025-12-15" }),
+          bill({ id: "b-nov", closingDate: "2025-11-08", dueDate: "2025-11-15" }),
+          bill({ id: "b-oct", closingDate: "2025-10-08", dueDate: "2025-10-15" }),
+        ],
+      },
+    });
+    const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      const content = (result.content as { type: "text"; text: string }[])[0];
+      assert.ok(content !== undefined);
+      assert.notEqual(result.isError, true, content.text);
+      return JSON.parse(content.text);
+    };
+    const october = { startDate: "2025-10-01", endDate: "2025-10-31" };
+    const november = { startDate: "2025-11-01", endDate: "2025-11-30" };
+
+    const compared = await call("compareSpending", { periodA: october, periodB: november });
+    const summaryA = await call("summarizeTransactions", october);
+    const summaryB = await call("summarizeTransactions", november);
+
+    assert.equal(compared.periodA.spent, summaryA.spent);
+    assert.equal(compared.periodB.spent, summaryB.spent);
+    assert.equal(compared.periodA.spent, "30.00");
+    assert.equal(compared.periodB.spent, "170.00");
+    assert.deepEqual(compared.periodB.cards[0].billWindow, { from: "2025-11-09", to: "2025-12-08", days: 30 });
 
     await client.close();
     await server.close();

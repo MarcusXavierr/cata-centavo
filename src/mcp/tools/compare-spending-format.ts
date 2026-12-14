@@ -2,10 +2,12 @@ import type { Account } from "../../core/account.ts";
 import type { GroupBy } from "../../core/aggregate.ts";
 import type { PeriodSpending, SpendingChange, SpendingComparison } from "../../core/compare-spending.ts";
 import { toDecimal, toPercent } from "../format.ts";
-import { KEY_FIELDS, labelOf } from "./transactions-format.ts";
+import { formatCards, KEY_FIELDS, labelOf, type CardCounting } from "./transactions-format.ts";
 
 export type SerializeComparisonOptions = {
   readonly comparison: SpendingComparison;
+  /** How each period counted its card rows. */
+  readonly counting: { readonly periodA: CardCounting; readonly periodB: CardCounting };
   readonly groupBy: GroupBy;
   readonly currency: string;
   readonly accounts: readonly Account[];
@@ -22,8 +24,8 @@ export function serializeComparison(options: SerializeComparisonOptions): unknow
   return {
     groupBy,
     currency: options.currency,
-    periodA: serializePeriod(comparison.periodA),
-    periodB: serializePeriod(comparison.periodB),
+    periodA: serializePeriod(comparison.periodA, options.counting.periodA, accounts),
+    periodB: serializePeriod(comparison.periodB, options.counting.periodB, accounts),
     change: toDecimal(comparison.changeCents),
     changePercent: percentOf(comparison.changeTenths),
     groups: comparison.changes.map((change) => serializeChange(change, groupBy, accounts)),
@@ -32,7 +34,7 @@ export function serializeComparison(options: SerializeComparisonOptions): unknow
   };
 }
 
-function serializePeriod(period: PeriodSpending): unknown {
+function serializePeriod(period: PeriodSpending, counting: CardCounting, accounts: readonly Account[]): unknown {
   return {
     from: period.startDate,
     to: period.endDate,
@@ -40,6 +42,7 @@ function serializePeriod(period: PeriodSpending): unknown {
     spent: toDecimal(period.spentCents),
     spentPerDay: toDecimal(period.spentPerDayCents),
     ...upcomingField(period.upcoming),
+    ...formatCards(counting, accounts),
   };
 }
 

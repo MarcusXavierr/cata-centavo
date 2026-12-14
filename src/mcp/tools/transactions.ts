@@ -2,13 +2,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { aggregate, GROUP_BY, type Aggregate, type GroupBy } from "../../core/aggregate.ts";
+import { aggregate, GROUP_BY, type GroupBy } from "../../core/aggregate.ts";
 import type { Account } from "../../core/account.ts";
 import { todayIn } from "../../core/date.ts";
 
 import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
-import { toTransactionFilter, transactionFilterFields, validateRange, validationMessage } from "./transaction-input.ts";
+import { cardsByInput, loadCycles, readSpendingPeriod, type SpendingPeriod } from "./spending-period.ts";
+import { transactionFilterFields, validateRange, validationMessage } from "./transaction-input.ts";
 import { currencyError, messageOf, oneCurrency, unavailableRefusal } from "./transaction-guards.ts";
 import { formatResponse } from "./transactions-format.ts";
 
@@ -24,10 +25,11 @@ Use this tool when:
 - You need transaction ids to look at individual rows afterwards.
 - You need to know how much is still uncategorized, by passing \`categories: ["none"]\`.
 
-Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks.`;
+Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. Credit card spending is counted by bill by default (\`cardsBy: "bill"\`): each bill counts in the month most of its days fall in, not in the month it is due, so the bill from 9 Nov to 8 Dec is November's. This only applies to ranges of whole calendar months; pass the full month (e.g. \`2026-12-01\` to \`2026-12-31\`) even when it is still in progress. Each card's bill window is listed under \`cards\`, and the bill still open is marked \`partial\` with \`closesOn\`. Pass \`cardsBy: "date"\` when the user asks literally about purchase dates, such as what was bought between the 1st and the 5th. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks.`;
 
 const summarizeTransactionsInput = transactionFilterFields.extend({
   groupBy: z.enum(GROUP_BY).optional(),
+  cardsBy: cardsByInput,
 }).superRefine(validateRange);
 
 type SummarizeTransactionsInput = z.infer<typeof summarizeTransactionsInput>;
@@ -85,42 +87,39 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
       return currencyError(log, startedAt, loaded.accounts);
     }
 
-    const aggregateResult = readAggregate({ source: deps.source, reader, input, accounts: loaded.accounts, clock: deps.clock });
+    const today = todayIn(deps.clock);
+    const period = await readPeriod({ source: deps.source, reader, input, accounts: loaded.accounts, closingDays: deps.closingDays, today });
     const response = formatResponse({
-      result: aggregateResult.result,
+      result: aggregate(period.rows, today, groupByOf(input)),
       groupBy: groupByOf(input),
       range: input,
       currency,
       accounts: loaded.accounts,
-      dataThrough: reader.dataThrough(loaded.accounts.map((account) => account.id), aggregateResult.today),
+      dataThrough: reader.dataThrough(loaded.accounts.map((account) => account.id), today),
+      period,
     });
 
-    log.info({ durationMs: Date.now() - startedAt, outcome: "ok", rows: aggregateResult.rows }, "summarizeTransactions finished");
+    log.info({ durationMs: Date.now() - startedAt, outcome: "ok", rows: period.rows.length }, "summarizeTransactions finished");
     return textResult(response);
   } catch (error) {
     return finishToolError(log, startedAt, `Cannot read transactions: ${messageOf(error)}`, { outcome: "failure" });
   }
 }
 
-type AggregateOptions = {
+type ReadPeriodOptions = {
   readonly source: Extract<Source, { readonly ok: true }>;
   readonly reader: NonNullable<ToolDeps["reader"]>;
   readonly input: SummarizeTransactionsInput;
   readonly accounts: readonly Account[];
-  readonly clock: ToolDeps["clock"];
-};
-
-type AggregateResult = {
-  readonly result: Aggregate;
-  readonly rows: number;
+  readonly closingDays: ToolDeps["closingDays"];
   readonly today: string;
 };
 
-function readAggregate(options: AggregateOptions): AggregateResult {
-  const filter = toTransactionFilter(options.input, options.accounts);
-  const rows = options.reader.query(filter);
-  const today = todayIn(options.clock);
-  return { result: aggregate(rows, today, groupByOf(options.input)), rows: rows.length, today };
+/** The range's rows, with the card bills fetched first when bill mode can use them. */
+async function readPeriod(options: ReadPeriodOptions): Promise<SpendingPeriod> {
+  const { source, reader, input, accounts, closingDays, today } = options;
+  const cycles = await loadCycles({ cardsBy: input.cardsBy, ranges: [input], input, accounts, bank: source.bank, closingDays });
+  return readSpendingPeriod({ reader, input, accounts, cycles, today });
 }
 
 function groupByOf(input: SummarizeTransactionsInput): GroupBy {
