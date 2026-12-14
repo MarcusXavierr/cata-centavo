@@ -2,15 +2,21 @@
 
 ## 0.4.0: 2026-12-13
 
+### Breaking Changes
+
+- **`getTransactions` is now `summarizeTransactions`** — same inputs, same totals, a name that says it adds up instead of listing.
+  - MCP clients and prompts that call `getTransactions` by name must switch
+  - `listTransactions` now points to it for totals in its first line
+
 ### Features
 
-- **`search` on `listTransactions` and `getTransactions`** — find transactions by part of a description or by the CPF/CNPJ on them.
+- **`search` on `listTransactions` and `summarizeTransactions`** — find transactions by part of a description or by the CPF/CNPJ on them.
   - Accents, case and acquirer prefixes like `PAG*` don't matter, so `ifood` finds `PAG*IFOOD`
   - A CPF or CNPJ, punctuated or not, matches the document exactly instead of the description text
   - A term that normalizes to nothing, such as `LTDA`, is refused rather than matching every row
   - In #26
 
-- **`groupBy` on `getTransactions`** — totals by category, month, merchant, counterparty or account.
+- **`groupBy` on `summarizeTransactions`** — totals by category, month, merchant, counterparty or account.
   - Every group carries what was spent and received in it, and the groups add up to the headline totals
   - Merchant and counterparty stop at the top 20 by spend, with the rest folded into one `Outros` group
   - Own-account transfers and bill payments stay in their group but out of spent and received
