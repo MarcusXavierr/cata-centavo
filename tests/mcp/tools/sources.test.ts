@@ -72,9 +72,65 @@ describe("listSources", () => {
         lastUpdatedAt: "2026-07-25T09:00:00.000Z",
         warnings: [],
         failedLogins: 0,
+        stale: false,
         consent: { state: "active", products: ["ACCOUNTS"] },
       },
     ]);
+  });
+
+  it("flags an UPDATED connection that has not synced for 90 days as stale, and says why", async () => {
+    const source = fakeSource({
+      connections: [connection("conn-1", { status: "UPDATED", lastUpdatedAt: new Date("2026-04-26T12:00:00.000Z") })],
+    });
+
+    const { sources } = payload(await handleListSources(deps(source, log)));
+
+    assert.equal(sources[0]?.["stale"], true);
+    assert.match(String(sources[0]?.["staleReason"]), /90 days/);
+  });
+
+  it("flags a connection that never synced as stale", async () => {
+    const source = fakeSource({ connections: [connection("conn-1", { lastUpdatedAt: null })] });
+
+    const { sources } = payload(await handleListSources(deps(source, log)));
+
+    assert.equal(sources[0]?.["stale"], true);
+    assert.equal(sources[0]?.["staleReason"], "never synced");
+  });
+
+  it("reports a connection synced yesterday as fresh, with no staleReason key at all", async () => {
+    const source = fakeSource({
+      connections: [connection("conn-1", { lastUpdatedAt: new Date("2026-07-24T12:00:00.000Z") })],
+    });
+
+    const { sources } = payload(await handleListSources(deps(source, log)));
+
+    assert.equal(sources[0]?.["stale"], false);
+    assert.equal(Object.hasOwn(sources[0] ?? {}, "staleReason"), false);
+  });
+
+  it("leaves stale out for a connection that could not be read", async () => {
+    const source = fakeSource({ connections: [], unreachable: { "conn-1": new Error("Nubank is unavailable") } });
+
+    const { sources } = payload(await handleListSources(deps(source, log)));
+
+    assert.equal(Object.hasOwn(sources[0] ?? {}, "stale"), false);
+  });
+
+  it("tells the agent that stale overrides an UPDATED status", () => {
+    const registrations: { description: string }[] = [];
+    const server = {
+      registerTool(_name: string, options: { readonly description: string }): void {
+        registrations.push(options);
+      },
+    };
+
+    registerListSources(server as never, deps(fakeSource(), log));
+
+    const description = registrations[0]?.description ?? "";
+    assert.match(description, /`stale` is true when the connection has not synced for 7 days or more/);
+    assert.match(description, /even if its status says UPDATED/);
+    assert.match(description, /`staleReason`/);
   });
 
   it("renders a revoked consent's state without erroring", async () => {

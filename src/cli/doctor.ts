@@ -1,8 +1,8 @@
 import { loadConfig, type Credentials, type Env } from "../config.ts";
-import type { ConsentState } from "../core/consent.ts";
-import type { Bank, BankFailure, Clock, Connection, Consent } from "../core/contracts.ts";
+import type { Bank, BankFailure, Clock } from "../core/contracts.ts";
 import { diagnose, type ConnectionDiagnosis } from "../core/diagnose.ts";
-import { describeSync, relativeAgo } from "./sync.ts";
+import { formatConnection } from "./doctor-connections.ts";
+import { relativeAgo } from "./sync.ts";
 
 /**
  * `doctor` reads what `init` reads, plus the consent behind each connection
@@ -126,65 +126,6 @@ function formatChecked(
     "",
     `${usable} of ${report.diagnoses.length} connections are usable`,
   ];
-}
-
-function formatConnection(diagnosis: ConnectionDiagnosis, clock: Clock): readonly string[] {
-  if (diagnosis.connection === null) {
-    return [`  ✗ ${diagnosis.id} — ${diagnosis.failure?.message ?? "unknown failure"}`];
-  }
-
-  if (diagnosis.state === "revoked") {
-    return [`  ✗ ${diagnosis.id} — ${revokedReason(diagnosis.consent, diagnosis.id)}`];
-  }
-
-  if (diagnosis.state === "expired") {
-    return [`  ✗ ${diagnosis.id} — ${expiredReason(diagnosis.consent, diagnosis.id)}`];
-  }
-
-  return formatUsableConnection(diagnosis, diagnosis.connection, clock);
-}
-
-function revokedReason(consent: Consent | null, id: string): string {
-  if (consent?.revokedAt === undefined || consent.revokedAt === null) {
-    return `${id} has an unreadable consent`;
-  }
-  return `consent revoked on ${dateOnly(consent.revokedAt)}; re-link this connection to restore access.`;
-}
-
-function expiredReason(consent: Consent | null, id: string): string {
-  if (consent?.expiresAt === undefined || consent.expiresAt === null) {
-    return `${id} has an unreadable consent`;
-  }
-  return `consent expired on ${dateOnly(consent.expiresAt)}.`;
-}
-
-function connectionMarker(connection: Connection): string {
-  if (connection.warnings.length > 0) {
-    return "!";
-  }
-  return "✓";
-}
-
-function formatUsableConnection(diagnosis: ConnectionDiagnosis, connection: Connection, clock: Clock): readonly string[] {
-  const { id, state, consent } = diagnosis;
-  const sync = describeSync(connection.lastUpdatedAt, clock.now());
-
-  return [
-    `  ${connectionMarker(connection)} ${id}  ${connection.institution}  ${connection.status}  ${sync}`,
-    `           ${consentLine(state, consent)}`,
-    ...connection.warnings.map((warning) => `    ${warning}`),
-  ];
-}
-
-function consentLine(state: ConsentState, consent: Consent | null): string {
-  if (consent === null) {
-    return `consent: ${state}`;
-  }
-  return `consent: ${state}, ${consent.products.length} products`;
-}
-
-function dateOnly(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }
 
 function formatStorage(state: LocalState): readonly string[] {

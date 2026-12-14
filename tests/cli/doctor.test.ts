@@ -192,13 +192,43 @@ describe("formatDoctor", () => {
     assert.match(text, /creditCards: quota reached/);
   });
 
+  it("marks an UPDATED connection that has not synced for 90 days with ! and a stale line, and still exits 0", async () => {
+    const { result, text } = await report({
+      connections: [connection(ID_A, { status: "UPDATED", lastUpdatedAt: new Date("2026-04-26T12:00:00.000Z") })],
+    });
+
+    assert.match(text, new RegExp(`! ${ID_A}.*UPDATED`));
+    assert.match(text, /\n {11}stale: no sync for 90 days \(stale after 7\)/);
+    assert.match(text, /1 of 1 connections are usable/);
+    assert.equal(exitCodeFor(result), 0);
+  });
+
+  it("puts the stale line after the consent line", async () => {
+    const { text } = await report({
+      connections: [connection(ID_A, { lastUpdatedAt: null })],
+      consents: { [ID_A]: { expiresAt: null, revokedAt: null, products: ["ACCOUNTS"] } },
+    });
+
+    assert.match(text, /consent: active, 1 products\n {11}stale: never synced/);
+  });
+
+  it("marks a connection synced yesterday with a check and no stale line", async () => {
+    const { result, text } = await report({
+      connections: [connection(ID_A, { lastUpdatedAt: new Date("2026-07-24T12:00:00.000Z") })],
+    });
+
+    assert.match(text, new RegExp(`✓ ${ID_A}`));
+    assert.doesNotMatch(text, /stale:/);
+    assert.equal(exitCodeFor(result), 0);
+  });
+
   it("marks a revoked connection with a cross and names the date", async () => {
     const { text } = await report({
       connections: [connection(ID_A)],
       consents: { [ID_A]: { expiresAt: null, revokedAt: new Date("2026-07-20T00:00:00.000Z"), products: [] } },
     });
 
-    assert.match(text, new RegExp(`✗ ${ID_A}.*consent revoked on 2026-07-20.*re-link`));
+    assert.match(text, new RegExp(`✗ ${ID_A}.*consent revoked on 2026-07-20; re-link`));
   });
 
   it("marks an expired connection with a cross and names the date", async () => {
@@ -207,7 +237,7 @@ describe("formatDoctor", () => {
       consents: { [ID_A]: { expiresAt: new Date("2026-07-10T00:00:00.000Z"), revokedAt: null, products: [] } },
     });
 
-    assert.match(text, new RegExp(`✗ ${ID_A}.*consent expired on 2026-07-10`));
+    assert.match(text, new RegExp(`✗ ${ID_A}.*consent expired on 2026-07-10\\.$`, "m"));
   });
 
   it("marks a connection that could not be read with a cross and the failure reason", async () => {

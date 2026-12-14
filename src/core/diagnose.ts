@@ -1,5 +1,6 @@
 import { consentState, type ConsentState } from "./consent.ts";
 import type { Bank, BankFailure, Clock, Connection, Consent } from "./contracts.ts";
+import { staleness, type Staleness } from "./staleness.ts";
 
 export type ConnectionDiagnosis = {
   readonly id: string;
@@ -7,6 +8,8 @@ export type ConnectionDiagnosis = {
   readonly failure: BankFailure | null;
   readonly consent: Consent | null;
   readonly state: ConsentState;
+  /** `null` when the connection itself failed: there is no last sync to judge. */
+  readonly staleness: Staleness | null;
 };
 
 /**
@@ -38,7 +41,16 @@ async function diagnoseOne(
   const { connection, failure } = readConnection(connectionResult, toFailure);
   const consent = readConsent(consentResult);
 
-  return { id, connection, failure, consent, state: consentState(consent, clock.now()) };
+  const now = clock.now();
+
+  return { id, connection, failure, consent, state: consentState(consent, now), staleness: judge(connection, now) };
+}
+
+function judge(connection: Connection | null, now: Date): Staleness | null {
+  if (connection === null) {
+    return null;
+  }
+  return staleness(connection.lastUpdatedAt, now);
 }
 
 function readConnection(

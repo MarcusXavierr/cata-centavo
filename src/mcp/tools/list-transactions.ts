@@ -17,7 +17,7 @@ Use this tool when:
 - You need the rows for one merchant or person, by passing \`search\` with part of the description (accents and case do not matter) or a CPF/CNPJ, punctuated or not.
 - You need to find what has no category yet, by passing \`categories: ["none"]\`.
 
-Returns: Up to 100 transactions ordered newest first, with a cursor when more rows remain. Each row carries its category and \`categorySrc\`, which says where that category came from: \`override\` and \`counterparty\` are the user's own corrections, \`pluggy\` came from the bank data, and \`learned\` and \`mcc\` are inferred. The cursor belongs to the exact filters used for the request, \`search\` included. If a connection is unavailable, available rows are returned with an explicit notice.`;
+Returns: Up to 100 transactions ordered newest first, with a cursor when more rows remain. Each row carries its category and \`categorySrc\`, which says where that category came from: \`override\` and \`counterparty\` are the user's own corrections, \`pluggy\` came from the bank data, and \`learned\` and \`mcc\` are inferred. The cursor belongs to the exact filters used for the request, \`search\` included. If a connection is unavailable, available rows are returned with an explicit notice. A bank that \`listSources\` reports as stale is missing its recent rows; say so when it affects the period.`;
 
 export function registerListTransactions(server: McpServer, deps: ToolDeps): void {
   server.registerTool(

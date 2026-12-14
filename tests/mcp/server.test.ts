@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { bill } from "../fakes/bill-builder.ts";
-import { investmentPosition } from "../fakes/fake-bank.ts";
+import { connection, investmentPosition } from "../fakes/fake-bank.ts";
 import { tx } from "../fakes/transaction-builder.ts";
 import { normalizeDescription } from "../../src/core/description.ts";
 import { fakeSource } from "../fakes/fake-source.ts";
@@ -59,6 +59,30 @@ describe("MCP server", () => {
     assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
     assert.deepEqual(getProperties?.["cardsBy"]?.enum, ["bill", "date"]);
     assert.deepEqual(compareProperties?.["cardsBy"]?.enum, ["bill", "date"]);
+
+    await client.close();
+    await server.close();
+  });
+
+  it("flags a connection that stopped syncing as stale through the assembled server", async () => {
+    const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000);
+    const server = createServer({
+      source: fakeSource({ connections: [connection("conn-1", { status: "UPDATED", lastUpdatedAt: ninetyDaysAgo })] }),
+      version: "0.0.0",
+      log: fakeLogger(),
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    const result = await client.callTool({ name: "listSources", arguments: {} });
+    const content = (result.content as { type: "text"; text: string }[])[0];
+    assert.ok(content !== undefined);
+    const [source] = JSON.parse(content.text).sources;
+
+    assert.equal(source.stale, true);
+    assert.match(source.staleReason, /90 days/);
 
     await client.close();
     await server.close();
