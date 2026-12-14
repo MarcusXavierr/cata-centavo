@@ -12,7 +12,7 @@ import type { CategoryWriter } from "../../src/core/contracts.ts";
 
 export type FakeSourceOptions = Pick<
   FakeBankOptions,
-  | "accounts" | "connections" | "unreachable" | "transactions" | "bills" | "investments" | "loans" | "consents"
+  | "accounts" | "connections" | "unreachable" | "transactions" | "bills" | "investments" | "loans" | "investmentHistory" | "consents"
   | "unreachableConsent" | "identities" | "unreachableIdentity"
 >;
 export type FakeSource = Extract<Source, { readonly ok: true }> & {
@@ -75,6 +75,11 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     identityFields = { ...identityFields, unreachableIdentity: options.unreachableIdentity };
   }
 
+  let historyFields: Pick<FakeBankOptions, "investmentHistory"> = {};
+  if (options.investmentHistory !== undefined) {
+    historyFields = { investmentHistory: options.investmentHistory };
+  }
+
   const bank = fakeBank({
     ...identityFields,
     connections,
@@ -85,6 +90,7 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     ...consentFields,
     ...investmentFields,
     ...loanFields,
+    ...historyFields,
     ...unreachableConsentFields,
   });
   const store = createTransactionStore(

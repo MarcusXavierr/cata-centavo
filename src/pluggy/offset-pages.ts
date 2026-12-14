@@ -21,8 +21,9 @@ const PAGE_SIZE = 500;
  * their own metadata, or repeat an id, fail as a `ResponseShapeError`: a
  * shifted page would otherwise drop or double money silently.
  *
- * `path` carries the base query (`/loans?itemId=…`); the walker appends
- * `pageSize` and `page`.
+ * `path` may carry a base query (`/loans?itemId=…`) or none
+ * (`/investments/{id}/transactions`); the walker appends `pageSize` and `page`
+ * after the right separator.
  */
 export async function walkOffsetPages<Row extends { readonly id: string }>(
   get: Getter,
@@ -30,7 +31,11 @@ export async function walkOffsetPages<Row extends { readonly id: string }>(
   schema: z.ZodType<OffsetPage<Row>>,
   describe: string,
 ): Promise<readonly Row[]> {
-  const pageAt = (page: number) => get(`${path}&pageSize=${PAGE_SIZE}&page=${page}`, schema, describe);
+  let separator = "?";
+  if (path.includes("?")) {
+    separator = "&";
+  }
+  const pageAt = (page: number) => get(`${path}${separator}pageSize=${PAGE_SIZE}&page=${page}`, schema, describe);
 
   const firstPage = await pageAt(1);
   validateFirstPage(firstPage, describe);

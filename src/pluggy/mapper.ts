@@ -93,7 +93,12 @@ export function toInvestment(investment: WireInvestment, connection: Connection)
   };
 }
 
-function isFullyWithdrawn(investment: WireInvestment): boolean {
+/**
+ * A position the holder no longer has: Pluggy's `TOTAL_WITHDRAWAL` with nothing
+ * left in it (ADR 0001 §16.1). `getInvestments` hides it; investment history
+ * keeps it and flags it (ADR 0007).
+ */
+export function isFullyWithdrawn(investment: WireInvestment): boolean {
   return investment.status === "TOTAL_WITHDRAWAL" && investment.balance === 0 && investment.amount === 0;
 }
 

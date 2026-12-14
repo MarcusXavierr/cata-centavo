@@ -18,6 +18,7 @@ import { fixedClock, type FixedClock } from "../fakes/fixed-clock.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
 import { ACTIVE_LOAN, loanRow, loansPage } from "../fakes/pluggy-loans.ts";
 import { identityBody } from "../fakes/pluggy-identity.ts";
+import { HELD_CDB_BUY, HELD_CDB_SELL, historyPage, movementRow } from "../fakes/pluggy-investments.ts";
 
 const NOW = new Date("2026-07-25T12:00:00.000Z");
 const ID = "aaaaaaaa-1111-2222-3333-444444444444";
@@ -877,6 +878,152 @@ describe("createPluggyClient", () => {
       });
 
       await assert.rejects(client.getLoans(ID), (error: Error) => {
+        assert.match(error.message, failureCase.message);
+        return true;
+      });
+    });
+  }
+
+  const HISTORY_POSITION = "position/1";
+  const WITHDRAWN_POSITION = "position-2";
+
+  function historyHarness(history: (positionId: string, requestedPage: number) => unknown): Harness {
+    return harness((request) => {
+      if (isAuth(request)) {
+        return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+      }
+      const url = new URL(request.url);
+      if (url.pathname === `/items/${ID}`) {
+        return json(itemBody(ID));
+      }
+      if (url.pathname === "/investments") {
+        return json(investmentPage(1, 1, [
+          investmentBody(HISTORY_POSITION),
+          investmentBody(WITHDRAWN_POSITION, { status: "TOTAL_WITHDRAWAL", balance: 0, amount: 0 }),
+        ]));
+      }
+      const match = /^\/investments\/([^/]+)\/transactions$/u.exec(url.pathname);
+      assert.ok(match !== null, `unexpected request ${url.pathname}`);
+      return json(history(decodeURIComponent(match[1] ?? ""), Number(url.searchParams.get("page"))));
+    });
+  }
+
+  function movementBody(id: string): unknown {
+    return movementRow(HELD_CDB_BUY, { id });
+  }
+
+  it("walks every position's history to totalPages, each path with its own query", async () => {
+    const { client, fetch } = historyHarness((positionId, page) => {
+      if (positionId === WITHDRAWN_POSITION) {
+        return historyPage([]);
+      }
+      return historyPage([movementBody(`movement-${page}`)], page, 3);
+    });
+
+    const histories = await client.getInvestmentHistory(ID);
+
+    assert.deepEqual(
+      histories.map(({ id, connectionId, institution, withdrawn, movements }) => ({
+        id,
+        connectionId,
+        institution,
+        withdrawn,
+        movements: movements.map((movement) => movement.id),
+      })),
+      [
+        { id: HISTORY_POSITION, connectionId: ID, institution: "Nubank", withdrawn: false, movements: ["movement-1", "movement-2", "movement-3"] },
+        { id: WITHDRAWN_POSITION, connectionId: ID, institution: "Nubank", withdrawn: true, movements: [] },
+      ],
+    );
+    const paths = fetch.requests.map((request) => new URL(request.url)).map((url) => `${url.pathname}${url.search}`);
+    assert.deepEqual(paths.filter((path) => path.includes("/transactions")).sort(), [
+      "/investments/position%2F1/transactions?pageSize=500&page=1",
+      "/investments/position%2F1/transactions?pageSize=500&page=2",
+      "/investments/position%2F1/transactions?pageSize=500&page=3",
+      `/investments/${WITHDRAWN_POSITION}/transactions?pageSize=500&page=1`,
+    ]);
+    assert.deepEqual(paths.filter((path) => path.startsWith("/investments?")), [`/investments?itemId=${ID}&pageSize=500&page=1`]);
+    assert.equal(paths.filter((path) => path === `/items/${ID}`).length, 1);
+  });
+
+  it("keeps the fully withdrawn position that getInvestments drops", async () => {
+    const { client } = historyHarness(() => historyPage([]));
+
+    const [history, investments] = await Promise.all([client.getInvestmentHistory(ID), client.getInvestments(ID)]);
+
+    assert.deepEqual(history.map(({ id }) => id), [HISTORY_POSITION, WITHDRAWN_POSITION]);
+    assert.deepEqual(investments.map(({ id }) => id), [HISTORY_POSITION]);
+  });
+
+  it("rejects a movement id repeated across a position's pages, naming the position", async () => {
+    const { client } = historyHarness((positionId, page) => {
+      if (positionId === WITHDRAWN_POSITION) {
+        return historyPage([]);
+      }
+      return historyPage([movementBody("duplicated")], page, 2);
+    });
+
+    await assert.rejects(client.getInvestmentHistory(ID), (error: unknown) => {
+      assert.ok(error instanceof ResponseShapeError);
+      assert.match(error.message, new RegExp(`investment transactions ${HISTORY_POSITION}: id duplicated was already seen`, "u"));
+      return true;
+    });
+  });
+
+  it("maps every movement of the position onto the domain", async () => {
+    const { client } = historyHarness((positionId) => {
+      if (positionId === WITHDRAWN_POSITION) {
+        return historyPage([]);
+      }
+      return historyPage([HELD_CDB_SELL]);
+    });
+
+    const [held] = await client.getInvestmentHistory(ID);
+
+    assert.deepEqual(held?.movements, [
+      {
+        id: HELD_CDB_SELL.id,
+        date: "2026-09-15",
+        type: "sell",
+        grossCents: 100_000,
+        netCents: 94_850,
+        incomeTaxCents: 5150,
+        iofCents: null,
+        description: null,
+      },
+    ]);
+  });
+
+  const HISTORY_FAILURE_CASES: readonly { readonly name: string; readonly failing: string; readonly message: RegExp }[] = [
+    { name: "the connection read", failing: `/items/${ID}`, message: new RegExp(`connection ${ID}`, "u") },
+    { name: "the position list", failing: "/investments", message: new RegExp(`investments ${ID}`, "u") },
+    {
+      name: "one position's history",
+      failing: `/investments/${WITHDRAWN_POSITION}/transactions`,
+      message: new RegExp(`investment transactions ${WITHDRAWN_POSITION}`, "u"),
+    },
+  ];
+
+  for (const failureCase of HISTORY_FAILURE_CASES) {
+    it(`identifies ${failureCase.name} when an investment history request fails`, async () => {
+      const { client } = harness((request) => {
+        if (isAuth(request)) {
+          return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+        }
+        const url = new URL(request.url);
+        if (url.pathname === failureCase.failing) {
+          return json({ message: "unavailable" }, 500);
+        }
+        if (url.pathname === `/items/${ID}`) {
+          return json(itemBody(ID));
+        }
+        if (url.pathname === "/investments") {
+          return json(investmentPage(1, 1, [investmentBody(WITHDRAWN_POSITION)]));
+        }
+        return json(historyPage([]));
+      });
+
+      await assert.rejects(client.getInvestmentHistory(ID), (error: Error) => {
         assert.match(error.message, failureCase.message);
         return true;
       });

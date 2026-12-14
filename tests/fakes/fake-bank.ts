@@ -1,6 +1,7 @@
 import type { Account } from "../../src/core/account.ts";
 import type { Bill } from "../../src/core/bill.ts";
 import type { InvestmentPosition } from "../../src/core/investment.ts";
+import type { InvestmentHistory, InvestmentMovement } from "../../src/core/investment-movement.ts";
 import type { LoanContract } from "../../src/core/loan.ts";
 import type { Bank, Connection, Consent, OwnerIdentity } from "../../src/core/contracts.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
@@ -13,6 +14,7 @@ export type FakeBankOptions = {
   readonly bills?: Readonly<Record<string, readonly Bill[]>>;
   readonly investments?: Readonly<Record<string, readonly InvestmentPosition[]>>;
   readonly loans?: Readonly<Record<string, readonly LoanContract[]>>;
+  readonly investmentHistory?: Readonly<Record<string, readonly InvestmentHistory[]>>;
   /** When set, `verifyCredentials` rejects with an `AuthError` carrying it. */
   readonly credentialsRejected?: string;
   /** Ids that fail with something other than "not found". */
@@ -51,6 +53,7 @@ export function fakeBank(options: FakeBankOptions = {}): FakeBank {
   const unreachableConsent = options.unreachableConsent ?? {};
   const investments = options.investments ?? {};
   const loans = options.loans ?? {};
+  const histories = options.investmentHistory ?? {};
 
   const calls: string[] = [];
 
@@ -136,6 +139,13 @@ export function fakeBank(options: FakeBankOptions = {}): FakeBank {
       return loans[connectionId] ?? [];
     },
 
+    getInvestmentHistory: async (connectionId) => {
+      calls.push(`investment-history:${connectionId}`);
+      throwIfUnreachable(connectionId);
+      answer(connectionId);
+      return histories[connectionId] ?? [];
+    },
+
     getConsent: async (connectionId) => {
       calls.push(`getConsent:${connectionId}`);
       throwIfConsentUnreachable(connectionId);
@@ -219,6 +229,37 @@ export function loanContract(id: string, overrides: Partial<LoanContract> = {}):
     instalments: { total: 4, paid: 1, remaining: 3, overdue: 0 },
     cetAnnualPercent: "23.4567",
     effectiveRate: { periodicity: "YEARLY", fixedPercent: "21.3456", indexer: "PRE_FIXADO" },
+    ...overrides,
+  };
+}
+
+/** A held BRL position with no movements, ready for `movements` to be filled in. */
+export function investmentHistory(id: string, overrides: Partial<InvestmentHistory> = {}): InvestmentHistory {
+  return {
+    id,
+    connectionId: "conn-1",
+    institution: "Nubank",
+    name: `Investment ${id}`,
+    type: "FIXED_INCOME",
+    subtype: "CDB",
+    currency: "BRL",
+    withdrawn: false,
+    movements: [],
+    ...overrides,
+  };
+}
+
+/** A contribution whose net equals its gross and that withheld nothing. */
+export function investmentMovement(id: string, overrides: Partial<InvestmentMovement> = {}): InvestmentMovement {
+  return {
+    id,
+    date: "2026-03-01",
+    type: "buy",
+    grossCents: 100_000,
+    netCents: 100_000,
+    incomeTaxCents: null,
+    iofCents: null,
+    description: null,
     ...overrides,
   };
 }
