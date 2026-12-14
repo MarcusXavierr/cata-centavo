@@ -4,6 +4,8 @@
  * `YYYY-MM-DD` strings, with `recurring-payments.ts` as its only caller.
  */
 
+import { calendarParts, daysBetween } from "./date.ts";
+
 export type Cadence = "weekly" | "monthly" | "yearly";
 
 /** A dated charge, the only two fields cadence detection reads. */
@@ -101,42 +103,24 @@ function fitsBand(earlier: Charge | undefined, later: Charge | undefined, rule: 
   return gap >= rule.minGap && gap <= rule.maxGap;
 }
 
-/** Whole days from `from` to `to`. */
-export function daysBetween(from: string, to: string): number {
-  return toEpochDay(to) - toEpochDay(from);
-}
-
-function toEpochDay(date: string): number {
-  const { year, month, day } = parts(date);
-  return Date.UTC(year, month - 1, day) / 86_400_000;
-}
-
 function addDays(date: string, days: number): string {
-  const { year, month, day } = parts(date);
+  const { year, month, day } = calendarParts(date);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 /** The same day next month, clamped to that month's last day. */
 function nextMonth(date: string): string {
-  const { year, month, day } = parts(date);
+  const { year, month, day } = calendarParts(date);
   return clampedDate(year + Math.floor(month / 12), (month % 12) + 1, day);
 }
 
 /** The same day next year; February 29 becomes February 28. */
 function nextYear(date: string): string {
-  const { year, month, day } = parts(date);
+  const { year, month, day } = calendarParts(date);
   return clampedDate(year + 1, month, day);
 }
 
 function clampedDate(year: number, month: number, day: number): string {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return new Date(Date.UTC(year, month - 1, Math.min(day, lastDay))).toISOString().slice(0, 10);
-}
-
-function parts(date: string): { readonly year: number; readonly month: number; readonly day: number } {
-  return {
-    year: Number(date.slice(0, 4)),
-    month: Number(date.slice(5, 7)),
-    day: Number(date.slice(8, 10)),
-  };
 }

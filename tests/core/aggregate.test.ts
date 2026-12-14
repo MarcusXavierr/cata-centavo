@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { aggregate, GROUP_BY, type TransactionGroup } from "../../src/core/aggregate.ts";
+import { aggregate, GROUP_BY, groupLimit, groupName, groupRows, type TransactionGroup } from "../../src/core/aggregate.ts";
 import { CATEGORIES } from "../../src/core/category.ts";
 import { derived } from "../fakes/transaction-builder.ts";
 
@@ -290,5 +290,61 @@ describe("aggregate", () => {
     assert.equal(others.receivedCents, 5);
     assert.equal(others.totalCents, 5 - others.spentCents);
     assert.deepEqual(others.sampleIds, ["g2-r3", "g2-r2", "g2-r1", "g2-r0", "g1-r3", "g1-r2", "g1-r1", "g1-r0", "g0-refund", "g0-r3"]);
+  });
+});
+
+describe("groupRows", () => {
+  const merchants = Array.from({ length: 25 }, (_, index) => derived({ id: `t-${index}`, descriptionNorm: `M${String(index).padStart(2, "0")}`, amountCents: -(index + 1) * 100 }));
+
+  it("keeps every merchant, past the cap aggregate folds at", () => {
+    const grouped = groupRows(merchants, TODAY, GROUP_BY.merchant);
+
+    assert.equal(grouped.states.length, 25);
+    assert.equal(grouped.states[0]?.key, "M24");
+  });
+
+  it("reports the same period totals as aggregate", () => {
+    const rows = [...merchants, derived({ id: "in", amountCents: 900 }), derived({ id: "later", localDate: "2026-07-05", amountCents: -300 })];
+    const grouped = groupRows(rows, TODAY, GROUP_BY.merchant);
+    const summary = aggregate(rows, TODAY, GROUP_BY.merchant);
+
+    assert.equal(grouped.spentCents, summary.spentCents);
+    assert.equal(grouped.receivedCents, summary.receivedCents);
+    assert.deepEqual(grouped.upcoming, summary.upcoming);
+  });
+
+  it("groups by category when no axis is given", () => {
+    assert.deepEqual(groupRows([derived({ categoryId: "200100000" })], TODAY).states.map((state) => state.key), ["20000000"]);
+  });
+});
+
+describe("groupLimit", () => {
+  const LIMITS: readonly { readonly groupBy: (typeof GROUP_BY)[keyof typeof GROUP_BY]; readonly limit: number }[] = [
+    { groupBy: GROUP_BY.merchant, limit: 20 },
+    { groupBy: GROUP_BY.counterparty, limit: 20 },
+    { groupBy: GROUP_BY.category, limit: Number.POSITIVE_INFINITY },
+    { groupBy: GROUP_BY.month, limit: Number.POSITIVE_INFINITY },
+    { groupBy: GROUP_BY.account, limit: Number.POSITIVE_INFINITY },
+  ];
+
+  for (const { groupBy, limit } of LIMITS) {
+    it(`lists ${String(limit)} ${groupBy} groups before folding`, () => {
+      assert.equal(groupLimit(groupBy), limit);
+    });
+  }
+});
+
+describe("groupName", () => {
+  it("names a counterparty after the most recent name across the rows given", () => {
+    const rows = [
+      derived({ id: "a", document: "12345678000190", localDate: "2026-01-01", counterpartyName: "OLD" }),
+      derived({ id: "b", document: "12345678000190", localDate: "2026-03-01", counterpartyName: "NEW" }),
+    ];
+
+    assert.equal(groupName(GROUP_BY.counterparty, rows), "NEW");
+  });
+
+  it("leaves the other axes unnamed", () => {
+    assert.equal(groupName(GROUP_BY.merchant, [derived({ counterpartyName: "SOMEONE" })]), null);
   });
 });

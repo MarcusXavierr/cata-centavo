@@ -1,5 +1,9 @@
+import { capGroups, GROUP_CAP, type GroupState, type TransactionGroup } from "./group-cap.ts";
 import { isSelfTransfer } from "./self-transfer.ts";
 import type { DerivedTransaction } from "./transaction.ts";
+
+export { capGroups, GROUP_CAP } from "./group-cap.ts";
+export type { GroupMoney, GroupState, KeyedGroup, OthersGroup, TransactionGroup } from "./group-cap.ts";
 
 /** The axes `summarizeTransactions` can group by. A closed vocabulary, never free text. */
 export const GROUP_BY = {
@@ -12,48 +16,12 @@ export const GROUP_BY = {
 
 export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
 
-/** How many merchants or counterparties are listed before the rest fold into "others". */
-export const GROUP_CAP = 20;
-
-type GroupMoney = {
-  readonly spentCents: number;
-  readonly receivedCents: number;
-  /** Signed sum of every row, upcoming and self-transfers included. */
-  readonly totalCents: number;
-  readonly count: number;
-  readonly sampleIds: readonly string[];
-};
-
-/** One key's money. `name` is a display hint only the counterparty axis has. */
-export type KeyedGroup = GroupMoney & {
-  readonly kind: "keyed";
-  readonly key: string | null;
-  readonly name: string | null;
-};
-
-/** Everything past the cap, summed, with the largest rows across all of it as the sample. */
-export type OthersGroup = GroupMoney & {
-  readonly kind: "others";
-  readonly groupCount: number;
-};
-
-export type TransactionGroup = KeyedGroup | OthersGroup;
-
 /** The period totals returned by the transaction domain before display labels. */
 export type Aggregate = {
   readonly groups: readonly TransactionGroup[];
   readonly spentCents: number;
   readonly receivedCents: number;
   readonly upcoming: { readonly totalCents: number; readonly count: number };
-};
-
-/** A group still holding its rows, which is what lets the others bucket pick its sample across every folded group. */
-export type GroupState = {
-  readonly key: string | null;
-  readonly rows: DerivedTransaction[];
-  spentCents: number;
-  receivedCents: number;
-  totalCents: number;
 };
 
 type Axis = {
@@ -105,6 +73,20 @@ function classify(row: DerivedTransaction, today: string): Classification {
 }
 
 export function aggregate(rows: readonly DerivedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): Aggregate {
+  const { states, ...totals } = groupRows(rows, today, groupBy);
+  return { ...totals, groups: capGroups(states, { limit: groupLimit(groupBy), name: AXES[groupBy].name }) };
+}
+
+/** One period grouped on one axis, before any cap: every key's state in the axis order, plus the period totals. */
+export type GroupedRows = {
+  readonly states: readonly GroupState[];
+  readonly spentCents: number;
+  readonly receivedCents: number;
+  readonly upcoming: { readonly totalCents: number; readonly count: number };
+};
+
+/** The grouping engine behind `aggregate`, uncapped, so a caller can join two periods before deciding what to fold. */
+export function groupRows(rows: readonly DerivedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): GroupedRows {
   const axis = AXES[groupBy];
   const groups = new Map<string | null, GroupState>();
   const totals = { spentCents: 0, receivedCents: 0, upcomingCents: 0, upcomingCount: 0 };
@@ -115,20 +97,25 @@ export function aggregate(rows: readonly DerivedTransaction[], today: string, gr
     addToTotals(totals, row, classification);
   }
 
-  const ordered = [...groups.values()].sort(axis.compare);
   return {
-    groups: capGroups(ordered, { limit: limitFor(axis), name: axis.name }),
+    states: [...groups.values()].sort(axis.compare),
     spentCents: totals.spentCents,
     receivedCents: totals.receivedCents,
     upcoming: { totalCents: totals.upcomingCents, count: totals.upcomingCount },
   };
 }
 
-function limitFor(axis: Axis): number {
-  if (axis.capped) {
+/** How many groups an axis lists before the rest fold into "Outros": the cap for merchants and counterparties, no limit otherwise. */
+export function groupLimit(groupBy: GroupBy): number {
+  if (AXES[groupBy].capped) {
     return GROUP_CAP;
   }
   return Number.POSITIVE_INFINITY;
+}
+
+/** The display name an axis gives a group from its rows; only counterparties have one. */
+export function groupName(groupBy: GroupBy, rows: readonly DerivedTransaction[]): string | null {
+  return AXES[groupBy].name(rows);
 }
 
 function groupFor(groups: Map<string | null, GroupState>, key: string | null): GroupState {
@@ -171,55 +158,6 @@ function addToTotals(totals: Totals, row: DerivedTransaction, classification: Cl
   }
 }
 
-/**
- * Keeps the first `limit` of already ordered groups and folds the rest into a
- * single others group. Pure, so a caller that orders groups its own way can
- * reuse it.
- */
-export function capGroups(
-  ordered: readonly GroupState[],
-  options: { readonly limit: number; readonly name: (rows: readonly DerivedTransaction[]) => string | null },
-): readonly TransactionGroup[] {
-  const kept: TransactionGroup[] = ordered.slice(0, options.limit).map((group) => toKeyedGroup(group, options.name));
-  const folded = ordered.slice(options.limit);
-  if (folded.length === 0) {
-    return kept;
-  }
-  return [...kept, toOthersGroup(folded)];
-}
-
-function toKeyedGroup(group: GroupState, name: (rows: readonly DerivedTransaction[]) => string | null): KeyedGroup {
-  return { kind: "keyed", key: group.key, name: nameOf(group, name), ...moneyOf(group, group.rows) };
-}
-
-/** A bank can send a payee name without its CPF/CNPJ; those rows share the null key, so no single name belongs to it. */
-function nameOf(group: GroupState, name: (rows: readonly DerivedTransaction[]) => string | null): string | null {
-  if (group.key === null) {
-    return null;
-  }
-  return name(group.rows);
-}
-
-function toOthersGroup(folded: readonly GroupState[]): OthersGroup {
-  const sum = (field: "spentCents" | "receivedCents" | "totalCents"): number => folded.reduce((total, group) => total + group[field], 0);
-  const merged = { spentCents: sum("spentCents"), receivedCents: sum("receivedCents"), totalCents: sum("totalCents") };
-  return { kind: "others", groupCount: folded.length, ...moneyOf(merged, folded.flatMap((group) => group.rows)) };
-}
-
-function moneyOf(
-  money: Pick<GroupState, "spentCents" | "receivedCents" | "totalCents">,
-  rows: readonly DerivedTransaction[],
-): GroupMoney {
-  const sampleRows = [...rows].sort(compareSampleRows).slice(0, 10);
-  return {
-    spentCents: money.spentCents,
-    receivedCents: money.receivedCents,
-    totalCents: money.totalCents,
-    count: rows.length,
-    sampleIds: sampleRows.map((row) => row.id),
-  };
-}
-
 /** The most recent name a document was seen with; a bank omits it on some rows. */
 function latestCounterpartyName(rows: readonly DerivedTransaction[]): string | null {
   const named = rows.filter((row) => row.counterpartyName !== null);
@@ -241,14 +179,6 @@ function isMoreRecent(row: DerivedTransaction, than: DerivedTransaction): boolea
   }
   // Stryker disable next-line EqualityOperator: transaction ids are unique, so >= and > agree.
   return row.id > than.id;
-}
-
-function compareSampleRows(left: DerivedTransaction, right: DerivedTransaction): number {
-  const amountDifference = Math.abs(right.amountCents) - Math.abs(left.amountCents);
-  if (amountDifference !== 0) {
-    return amountDifference;
-  }
-  return left.id.localeCompare(right.id);
 }
 
 function byMagnitude(left: GroupState, right: GroupState): number {

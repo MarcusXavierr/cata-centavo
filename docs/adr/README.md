@@ -9,3 +9,4 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0003](0003-transaction-text-search.md) | Search transactions by normalized description or exact CPF/CNPJ in one `search` input | accepted |
 | [0004](0004-loans-are-contracts-not-accounts.md) | Loans are contracts reached through getLoans, not LOAN accounts | accepted |
 | [0005](0005-detect-recurring-payments-locally.md) | Detect recurring payments locally from the cache instead of Pluggy's recurring-payments endpoint (refines 0001 §14.2) | accepted |
+| [0006](0006-compare-spending-between-periods.md) | Compare spending between two periods by joining uncapped groups on spent only (refines 0002) | accepted |

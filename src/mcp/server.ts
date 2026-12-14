@@ -6,6 +6,7 @@ import type { Source } from "./source.ts";
 import { registerGetAccounts, registerGetBalanceByAccount } from "./tools/accounts.ts";
 import { registerGetBalance } from "./tools/balance.ts";
 import { registerGetBills, registerGetBillSummary } from "./tools/bills.ts";
+import { registerCompareSpending } from "./tools/compare-spending.ts";
 import {
   registerDeleteClosingDay,
   registerListClosingDays,
@@ -43,6 +44,7 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerGetBalance,
   registerSummarizeTransactions,
   registerListTransactions,
+  registerCompareSpending,
   registerGetTransactionDetails,
   registerGetInvestments,
   registerGetLoans,

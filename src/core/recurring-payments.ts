@@ -1,6 +1,7 @@
 import type { CategoryId } from "./category.ts";
 import { instalmentFamily, wrappedInstalmentRowIds } from "./instalment-wrap.ts";
-import { stableRows, trailingChain, daysBetween, type Cadence, type Chain } from "./recurring-cadence.ts";
+import { daysBetween } from "./date.ts";
+import { stableRows, trailingChain, type Cadence, type Chain } from "./recurring-cadence.ts";
 import { isSelfTransfer } from "./self-transfer.ts";
 import type { DerivedTransaction } from "./transaction.ts";
 
