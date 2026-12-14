@@ -335,6 +335,19 @@ describe("detectRecurringPayments", () => {
     assert.deepEqual(debits.map(({ key, occurrences }) => ({ key, occurrences })), [{ key: "FEE", occurrences: 4 }]);
   });
 
+  it("leaves out a second instalment purchase from a merchant whose first purchase completed", () => {
+    const dates = spaced("2026-01-05", 30, 6);
+    const purchaseInstants = ["2026-01-05T10:00:00.000Z", "2026-04-05T10:00:00.000Z"];
+    const rows = rowsOf("STUDIO DESK", charges(dates, -2_000)).map((row, index) => ({
+      ...row,
+      instalmentNumber: (index % 3) + 1,
+      instalmentTotal: 3,
+      purchaseDate: purchaseInstants[Math.floor(index / 3)] ?? null,
+    }));
+
+    assert.deepEqual(detect(rows).debits, []);
+  });
+
   it("treats a 1/1 counter as a plain charge, but two-instalment purchases as instalments", () => {
     const dates = spaced("2026-01-05", 30, 4);
     const single = rowsOf("SINGLE", charges(dates, -1_000), { instalmentNumber: 1, instalmentTotal: 1 })

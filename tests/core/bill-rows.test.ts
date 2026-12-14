@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-  deriveBillCommitment,
-  derivePostedCents,
-  partitionBillRows,
-} from "../../src/core/bill-rows.ts";
+import { derivePostedCents, partitionBillRows } from "../../src/core/bill-rows.ts";
+import { isFutureCycle } from "../../src/core/bill.ts";
+import { deriveInstalmentPlans } from "../../src/core/instalment-plans.ts";
 import type { DerivedTransaction } from "../../src/core/transaction.ts";
 import { derived } from "../fakes/transaction-builder.ts";
-import { bulkPostingCard } from "../fixtures/bulk-posting-card.ts";
-import { materializingCard } from "../fixtures/materializing-card.ts";
-import { onePerBillCard } from "../fixtures/one-per-bill-card.ts";
 
 const MEMBERSHIP_CASES: readonly {
   readonly name: string;
@@ -72,44 +67,6 @@ const POSTED_CASES: readonly {
   },
 ];
 
-const FUTURE_CASES: readonly {
-  readonly name: string;
-  readonly rows: readonly DerivedTransaction[];
-  readonly materializedCents: number;
-  readonly impliedCents: number;
-  readonly futureCents: number;
-}[] = [
-  {
-    name: "a fully materialized plan is counted from its future rows",
-    rows: materializingCard.rows,
-    materializedCents: 4_000,
-    impliedCents: 4_000,
-    futureCents: 4_000,
-  },
-  {
-    name: "a one-per-bill plan is counted from the open-cycle row's own position",
-    rows: onePerBillCard.rows.filter((row) => row.id === "one-per-bill-open"),
-    materializedCents: 0,
-    impliedCents: 2_000,
-    futureCents: 2_000,
-  },
-  {
-    name: "a plan that is both materialized and open-cycle is counted once, not twice",
-    rows: onePerBillCard.rows.filter((row) =>
-      row.id === "one-per-bill-open" || row.id === "one-per-bill-sentinel"),
-    materializedCents: 2_000,
-    impliedCents: 2_000,
-    futureCents: 2_000,
-  },
-  {
-    name: "a card with no instalments at all has no future",
-    rows: [derived({ accountType: "CREDIT", amountCents: -3_000 })],
-    materializedCents: 0,
-    impliedCents: 0,
-    futureCents: 0,
-  },
-];
-
 describe("partitionBillRows", () => {
   for (const { name, openBillId, row, expected } of MEMBERSHIP_CASES) {
     it(name, () => {
@@ -134,102 +91,36 @@ describe("derivePostedCents", () => {
   }
 });
 
-describe("deriveBillCommitment", () => {
-  for (const { name, rows, materializedCents, impliedCents, futureCents } of FUTURE_CASES) {
-    it(name, () => {
-      const partition = partitionBillRows(rows, "2026-08", null);
-      const actual = deriveBillCommitment(partition, 10_000);
+describe("the future-cycle rule", () => {
+  const PARITY_CASES: readonly { readonly forecast: string | null; readonly future: boolean }[] = [
+    { forecast: "0001-01", future: true },
+    { forecast: "2026-09", future: true },
+    { forecast: "2026-08", future: false },
+    { forecast: "2026-07", future: false },
+    { forecast: null, future: false },
+  ];
 
-      assert.deepEqual(actual, {
-        materializedCents,
-        impliedCents,
-        futureCents,
-        committedCents: 10_000 - futureCents,
+  for (const { forecast, future } of PARITY_CASES) {
+    it(`gives the bill and the plan list one answer for forecast ${String(forecast)}`, () => {
+      const row = derived({
+        id: "parity-3-10",
+        accountType: "CREDIT",
+        amountCents: -1_000,
+        description: "PARITY SHOP",
+        descriptionNorm: "PARITY SHOP",
+        billId: null,
+        billForecastDate: forecast,
+        instalmentNumber: 3,
+        instalmentTotal: 10,
       });
+      const partitionSaysFuture = partitionBillRows([row], "2026-08", null).futureRows.includes(row);
+      const { plans } = deriveInstalmentPlans({ rows: [row], bills: [], openCycle: "2026-08", today: "2026-07-30" });
+      const planCannotPlace = plans[0]?.finalCycleSource === "unknown";
+
+      assert.deepEqual(
+        { partitionSaysFuture, planCannotPlace, rule: isFutureCycle(forecast, "2026-08") },
+        { partitionSaysFuture: future, planCannotPlace: future, rule: future },
+      );
     });
   }
-
-  it("reports a negative committed rather than clamping it to zero", () => {
-    const sentinelRow = onePerBillCard.rows.filter((row) => row.id === "one-per-bill-sentinel");
-    const partition = partitionBillRows(sentinelRow, "2026-08", null);
-
-    assert.equal(deriveBillCommitment(partition, 1_000).committedCents, -1_000);
-  });
-
-  it("counts a plan posted as five rows in one cycle once, not five times", () => {
-    const partition = partitionBillRows(bulkPostingCard.rows, "2026-08", null);
-
-    assert.deepEqual(deriveBillCommitment(partition, bulkPostingCard.utilizationCents), {
-      materializedCents: 0,
-      impliedCents: 9_000,
-      futureCents: 9_000,
-      committedCents: 41_000,
-    });
-  });
-
-  it("treats a wrap-around subscription as no commitment at all", () => {
-    const rows = [
-      derived({
-        id: "subscription-completed",
-        localDate: "2026-06-20",
-        amountCents: -500,
-        description: "MEMBER PASS",
-        descriptionNorm: "MEMBER PASS",
-        billId: "closed-bill",
-        instalmentNumber: 12,
-        instalmentTotal: 12,
-      }),
-      derived({
-        id: "subscription-wrapped",
-        localDate: "2026-07-20",
-        amountCents: -500,
-        description: "MEMBER PASS",
-        descriptionNorm: "MEMBER PASS",
-        billForecastDate: "2026-08",
-        instalmentNumber: 1,
-        instalmentTotal: 12,
-      }),
-    ];
-    const partition = partitionBillRows(rows, "2026-08", null);
-
-    assert.deepEqual(deriveBillCommitment(partition, 8_000), {
-      materializedCents: 0,
-      impliedCents: 0,
-      futureCents: 0,
-      committedCents: 8_000,
-    });
-  });
-
-  it("reads the raw description, not the normalized one", () => {
-    const rows = [
-      derived({
-        id: "prior-completion",
-        localDate: "2026-06-20",
-        amountCents: -1_000,
-        description: "CLOUD MUSIC BR 12/12",
-        descriptionNorm: "CLOUD MUSIC BR",
-        billId: "closed-bill",
-        instalmentNumber: 12,
-        instalmentTotal: 12,
-      }),
-      derived({
-        id: "current-instalment",
-        localDate: "2026-07-20",
-        amountCents: -1_000,
-        description: "CLOUD MUSIC BR 8/12",
-        descriptionNorm: "CLOUD MUSIC BR",
-        billForecastDate: "2026-08",
-        instalmentNumber: 8,
-        instalmentTotal: 12,
-      }),
-    ];
-    const partition = partitionBillRows(rows, "2026-08", null);
-
-    assert.deepEqual(deriveBillCommitment(partition, 10_000), {
-      materializedCents: 0,
-      impliedCents: 4_000,
-      futureCents: 4_000,
-      committedCents: 6_000,
-    });
-  });
 });

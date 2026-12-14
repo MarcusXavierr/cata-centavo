@@ -8,6 +8,7 @@ import type { DerivedTransaction } from "../../../src/core/transaction.ts";
 import type { LoadResult, TransactionReader } from "../../../src/core/transactions.ts";
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { handleGetBills, handleGetBillSummary } from "../../../src/mcp/tools/bills.ts";
+import { handleListInstalmentPlans } from "../../../src/mcp/tools/instalment-plans.ts";
 import { bill } from "../../fakes/bill-builder.ts";
 import { account } from "../../fakes/fake-bank.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
@@ -15,6 +16,7 @@ import { fakeSource } from "../../fakes/fake-source.ts";
 import type { FakeSource } from "../../fakes/fake-source.ts";
 import { fixedClock } from "../../fakes/fixed-clock.ts";
 import { derived } from "../../fakes/transaction-builder.ts";
+import { repeatedPlanCard } from "../../fixtures/repeated-plan-card.ts";
 
 function depsWith(
   source: FakeSource = fakeSource(),
@@ -545,3 +547,95 @@ function payloadOrMessage(result: CallToolResult): Record<string, unknown> {
   }
   return {};
 }
+
+const SUMMARY_KEYS = [
+  "accountId", "availableLimit", "committed", "committedIsNegative", "creditLimit", "currency", "cycle",
+  "dataThrough", "futureInstalments", "gap", "institution", "posted", "postedExceedsCommitted", "staleDays",
+  "topTransactions", "utilization",
+];
+
+describe("getBillSummary and plan identity", () => {
+  it("still owes a second purchase from a merchant whose earlier purchases completed", async () => {
+    const card = summaryCard();
+    const fixture = readerFixture({ accounts: [card], rows: repeatedPlanCard.rows });
+    const source = sourceForCard(card, repeatedPlanCard.bills);
+
+    const result = await handleGetBillSummary(
+      depsWith(source, {
+        reader: fixture.reader,
+        closingDays: closingDays([]),
+        clock: fixedClock(new Date("2026-07-30T12:00:00.000Z")),
+      }),
+      { accountId: card.id },
+    );
+    const summary = payload(result) as Record<string, unknown>;
+
+    assert.deepEqual(Object.keys(summary).sort(), SUMMARY_KEYS);
+    assert.deepEqual(
+      { futureInstalments: summary.futureInstalments, committed: summary.committed },
+      { futureInstalments: "39.45", committed: "210.55" },
+    );
+  });
+
+  it("reads the same plans as listInstalmentPlans but counts only what the open bill implies", async () => {
+    const card = summaryCard();
+    const closedBill = bill({ id: "closed-bill", closingDate: "2026-07-08", dueDate: "2026-07-15" });
+    const rows = [
+      cardRow({
+        id: "amazon-1",
+        amountCents: -1_000,
+        description: "AMAZON",
+        descriptionNorm: "AMAZON",
+        billId: null,
+        billForecastDate: "2026-08",
+        instalmentNumber: 1,
+        instalmentTotal: 10,
+        purchaseDate: "2026-07-20T10:00:00.000Z",
+      }),
+      cardRow({
+        id: "pass-12",
+        localDate: "2026-06-20",
+        amountCents: -500,
+        description: "MEMBER PASS",
+        descriptionNorm: "MEMBER PASS",
+        billId: "closed-bill",
+        billForecastDate: "2026-07",
+        instalmentNumber: 12,
+        instalmentTotal: 12,
+      }),
+      cardRow({
+        id: "pass-1",
+        amountCents: -500,
+        description: "MEMBER PASS",
+        descriptionNorm: "MEMBER PASS",
+        billId: null,
+        billForecastDate: "2026-08",
+        instalmentNumber: 1,
+        instalmentTotal: 12,
+      }),
+    ];
+    const fixture = readerFixture({ accounts: [card], rows });
+    const source = sourceForCard(card, [closedBill]);
+    const deps = depsWith(source, {
+      reader: fixture.reader,
+      closingDays: closingDays([]),
+      clock: fixedClock(new Date("2026-07-30T12:00:00.000Z")),
+    });
+
+    const plans = payload(await handleListInstalmentPlans(deps, { accountId: card.id })) as {
+      readonly plans: readonly Record<string, unknown>[];
+    };
+    const summary = payload(await handleGetBillSummary(deps, { accountId: card.id })) as Record<string, unknown>;
+
+    assert.deepEqual(
+      plans.plans.map(({ merchant, instalmentsRemaining, remainingTotal, renewal }) => ({
+        merchant, instalmentsRemaining, remainingTotal, renewal,
+      })).sort((left, right) => String(left.merchant).localeCompare(String(right.merchant))),
+      [
+        { merchant: "AMAZON", instalmentsRemaining: 10, remainingTotal: "100.00", renewal: false },
+        { merchant: "MEMBER PASS", instalmentsRemaining: 12, remainingTotal: "60.00", renewal: true },
+      ],
+    );
+    assert.equal(summary.futureInstalments, "90.00");
+  });
+});

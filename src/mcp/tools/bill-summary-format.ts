@@ -11,6 +11,7 @@ import {
   derivePostedCents,
   partitionBillRows,
 } from "../../core/bill-rows.ts";
+import { impliedInstalmentCents } from "../../core/instalment-commitment.ts";
 import { isSelfTransfer } from "../../core/self-transfer.ts";
 import type { DerivedTransaction } from "../../core/transaction.ts";
 import { toDecimal } from "../format.ts";
@@ -27,23 +28,28 @@ export function formatSummaryBase(account: Account): Readonly<Record<string, unk
   };
 }
 
+/** What the derived figures are computed from: one card's rows and bills in its open cycle. */
+export type DerivedFiguresInput = {
+  readonly account: Account;
+  readonly rows: readonly DerivedTransaction[];
+  readonly bills: readonly Bill[];
+  readonly openCycle: OpenCycle;
+  readonly today: string;
+};
+
 /**
  * The two estimates of the open bill, plus the gap the caller must quote.
  * They are measured differently and neither one bounds the other.
  */
-export function formatDerivedFigures(
-  account: Account,
-  rows: readonly DerivedTransaction[],
-  bills: readonly Bill[],
-  openCycle: OpenCycle,
-): Readonly<Record<string, unknown>> {
+export function formatDerivedFigures({ account, rows, bills, openCycle, today }: DerivedFiguresInput): Readonly<Record<string, unknown>> {
   let openBillId: string | null = null;
   if (openCycle.source === ClosingDateSource.openBill) {
     openBillId = newestBill(bills)?.id ?? null;
   }
   const partition = partitionBillRows(rows, openCycle.openCycle, openBillId);
   const postedCents = postedFor(openCycle, bills, partition.openCycleRows);
-  const commitment = deriveBillCommitment(partition, account.amountCents);
+  const impliedCents = impliedInstalmentCents({ rows, bills, openCycle: openCycle.openCycle, today });
+  const commitment = deriveBillCommitment(partition, account.amountCents, impliedCents);
 
   return {
     posted: toDecimal(postedCents),

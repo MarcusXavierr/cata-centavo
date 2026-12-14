@@ -237,6 +237,8 @@ function latestLocalDate(group: readonly PlanRow[]): string {
 export type SegmentedGroup = {
   readonly group: PlanGroup;
   readonly renewal: boolean;
+  /** The next run of the same merchant renews this one. */
+  readonly renewed: boolean;
 };
 
 /**
@@ -278,16 +280,19 @@ function segmentsOf(rows: readonly PlanRow[]): readonly SegmentedGroup[] {
     runs.push(asGroup(current));
   }
 
-  return runs.map((group, index) => {
-    const preceding = runs[index - 1];
+  return runs.map((group, index) => ({
+    group,
+    renewal: restartsAfter(runs[index - 1], group),
+    renewed: restartsAfter(group, runs[index + 1]),
+  }));
+}
 
-    return {
-      group,
-      renewal: preceding !== undefined
-        && highestCounter(preceding) === preceding[0].total
-        && group[0].number === 1,
-    };
-  });
+/** Whether `next` restarts at 1 after `run` reached its last instalment. */
+function restartsAfter(run: PlanGroup | undefined, next: PlanGroup | undefined): boolean {
+  return run !== undefined
+    && next !== undefined
+    && highestCounter(run) === run[0].total
+    && next[0].number === 1;
 }
 
 /** Narrows an array the caller already knows is non-empty. */
