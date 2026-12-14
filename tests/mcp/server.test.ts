@@ -33,6 +33,7 @@ describe("MCP server", () => {
       "getBalance",
       "summarizeTransactions",
       "listTransactions",
+      "compareSpending",
       "getTransactionDetails",
       "getInvestments",
       "getLoans",
@@ -53,6 +54,8 @@ describe("MCP server", () => {
     }
     const getProperties = result.tools.find((tool) => tool.name === "summarizeTransactions")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
     assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
+    const compareProperties = result.tools.find((tool) => tool.name === "compareSpending")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
+    assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
 
     await client.close();
     await server.close();
@@ -231,6 +234,64 @@ describe("MCP server", () => {
     }]);
     assert.deepEqual(payload.credits, []);
     assert.deepEqual(source.bank.calls.filter((call) => !/^(getAccounts|transactions):/.test(call)), []);
+
+    await client.close();
+    await server.close();
+  });
+
+  it("compares two periods end to end: the change is the difference of two summarizeTransactions calls, new and gone merchants are labelled, days are counted", async () => {
+    type Row = { readonly id: string; readonly localDate: string; readonly description: string; readonly amountCents: number; readonly categoryId: string };
+    const row = ({ id, localDate, description, amountCents, categoryId }: Row) => tx({
+      id, accountId: "acc-1", connectionId: "conn-1", localDate, occurredAt: `${localDate}T15:00:00.000Z`, amountCents, description,
+      descriptionNorm: normalizeDescription(description), categoryId,
+    });
+    const neither = (prefix: string, localDate: string) => [
+      row({ id: `${prefix}-own`, localDate, description: "TRANSFERENCIA MESMA TITULARIDADE", amountCents: -50_000, categoryId: "04000000" }),
+      row({ id: `${prefix}-bill`, localDate, description: "PAGAMENTO FATURA", amountCents: -20_000, categoryId: "05100000" }),
+      row({ id: `${prefix}-salary`, localDate, description: "SALARIO", amountCents: 500_000, categoryId: "01000000" }),
+    ];
+    const transactions = [
+      row({ id: "a-ifood-1", localDate: "2025-10-05", description: "IFOOD", amountCents: -4_000, categoryId: "11000000" }),
+      row({ id: "a-ifood-2", localDate: "2025-10-20", description: "IFOOD", amountCents: -2_500, categoryId: "11000000" }),
+      row({ id: "a-uber", localDate: "2025-10-08", description: "UBER", amountCents: -3_000, categoryId: "19000000" }),
+      ...neither("a", "2025-10-12"),
+      row({ id: "b-ifood", localDate: "2025-11-03", description: "IFOOD", amountCents: -7_000, categoryId: "11000000" }),
+      row({ id: "b-netflix", localDate: "2025-11-05", description: "NETFLIX", amountCents: -5_590, categoryId: "09000000" }),
+      row({ id: "b-late", localDate: "2025-11-20", description: "IFOOD", amountCents: -9_999, categoryId: "11000000" }),
+      ...neither("b", "2025-11-12"),
+    ];
+    const server = createServer({ source: fakeSource({ transactions: { "acc-1": transactions } }), version: "0.0.0", log: fakeLogger() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      const content = (result.content as { type: "text"; text: string }[])[0];
+      assert.ok(content !== undefined);
+      assert.notEqual(result.isError, true, content.text);
+      return JSON.parse(content.text);
+    };
+    const cents = (decimal: string): number => Math.round(Number(decimal) * 100);
+    const october = { startDate: "2025-10-01", endDate: "2025-10-31" };
+    const firstHalf = { startDate: "2025-11-01", endDate: "2025-11-15" };
+
+    const compared = await call("compareSpending", { periodA: october, periodB: firstHalf, groupBy: "merchant" });
+    const summaryA = await call("summarizeTransactions", { ...october, groupBy: "merchant" });
+    const summaryB = await call("summarizeTransactions", { ...firstHalf, groupBy: "merchant" });
+
+    assert.equal(compared.periodA.spent, summaryA.spent);
+    assert.equal(compared.periodB.spent, summaryB.spent);
+    assert.equal(cents(compared.change), cents(summaryB.spent) - cents(summaryA.spent));
+    assert.deepEqual(compared.groups.find((group: { merchant?: string }) => group.merchant === "NETFLIX"), {
+      merchant: "NETFLIX", label: "NETFLIX", status: "new", spentA: "0.00", spentB: "55.90", change: "55.90",
+    });
+    assert.deepEqual(compared.groups.find((group: { merchant?: string }) => group.merchant === "UBER"), {
+      merchant: "UBER", label: "UBER", status: "gone", spentA: "30.00", spentB: "0.00", change: "-30.00",
+    });
+    assert.deepEqual(compared.periodA, { from: "2025-10-01", to: "2025-10-31", days: 31, spent: "95.00", spentPerDay: "3.06" });
+    assert.deepEqual(compared.periodB, { from: "2025-11-01", to: "2025-11-15", days: 15, spent: "125.90", spentPerDay: "8.39" });
+    assert.equal(compared.groups.length, 3);
 
     await client.close();
     await server.close();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { prune, toDecimal } from "../../src/mcp/format.ts";
+import { prune, toDecimal, toPercent } from "../../src/mcp/format.ts";
 
 describe("toDecimal", () => {
   const money = [
@@ -20,6 +20,23 @@ describe("toDecimal", () => {
 
     it(`formats ${cents} cents as ${text}${suffix}`, () => {
       assert.equal(toDecimal(cents), text);
+    });
+  }
+});
+
+describe("toPercent", () => {
+  const percents = [
+    { tenths: 125, text: "12.5" },
+    { tenths: -3, text: "-0.3" },
+    { tenths: 0, text: "0.0" },
+    { tenths: -667, text: "-66.7" },
+    { tenths: 10, text: "1.0" },
+    { tenths: 8_999_000, text: "899900.0" },
+  ];
+
+  for (const { tenths, text } of percents) {
+    it(`formats ${tenths} tenths of a percent as ${text}`, () => {
+      assert.equal(toPercent(tenths), text);
     });
   }
 });

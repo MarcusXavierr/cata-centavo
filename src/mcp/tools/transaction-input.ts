@@ -24,6 +24,9 @@ export const transactionFilterFields = z.object({
   search: searchInput.optional(),
 });
 
+/** One date range on its own, checked the same way as the top-level one, so an error names the period it came from. */
+export const periodInput = z.object({ startDate: dateInput, endDate: dateInput }).superRefine(validateRange);
+
 export type TransactionFilterInput = z.infer<typeof transactionFilterFields>;
 
 export const listTransactionsInput = transactionFilterFields.extend({

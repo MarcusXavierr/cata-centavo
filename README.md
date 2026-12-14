@@ -140,6 +140,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 
 **Spending**
 - `summarizeTransactions`: totals spending and income over a date range, grouped by category, month, merchant, counterparty or account. Every group reports what was spent and received in it.
+- `compareSpending`: what changed between two periods, group by group: spending in each, the difference, which merchants are new or gone, and the days each period covers.
 - `listTransactions`: individual transactions over a date range, paged.
 - Both take an optional `search`: part of a description (accents and case don't matter) or a CPF/CNPJ.
 - `getTransactionDetails`: full details for a bounded set of transaction ids.

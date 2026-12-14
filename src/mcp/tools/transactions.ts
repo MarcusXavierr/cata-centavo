@@ -9,6 +9,7 @@ import { todayIn } from "../../core/date.ts";
 import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { toTransactionFilter, transactionFilterFields, validateRange, validationMessage } from "./transaction-input.ts";
+import { currencyError, messageOf, oneCurrency, unavailableRefusal } from "./transaction-guards.ts";
 import { formatResponse } from "./transactions-format.ts";
 
 export { handleListTransactions, registerListTransactions, LIST_TRANSACTIONS_DESCRIPTION } from "./list-transactions.ts";
@@ -101,41 +102,6 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
   }
 }
 
-function oneCurrency(accounts: readonly Account[]): string | null {
-  const currencies = currenciesIn(accounts);
-  if (currencies.length !== 1) {
-    return null;
-  }
-  const currency = currencies[0];
-  if (currency === undefined) {
-    return null;
-  }
-  return currency;
-}
-
-function currenciesIn(accounts: readonly Account[]): readonly string[] {
-  return [...new Set(accounts.map((account) => account.currency))].sort();
-}
-
-function currencyError(log: ToolDeps["log"], startedAt: number, accounts: readonly Account[]): CallToolResult {
-  const currencies = currenciesIn(accounts);
-  return finishToolError(log, startedAt, `Cannot consolidate transactions across currencies: ${currencies.join(", ")}.`, { currencies });
-}
-
-function unavailableRefusal(
-  unavailable: readonly { readonly connectionId: string; readonly kind: string; readonly message: string }[],
-): { readonly message: string; readonly fields: Readonly<Record<string, unknown>> } | null {
-  if (unavailable.length === 0) {
-    return null;
-  }
-  return {
-    message: `Cannot read transactions because ${unavailable
-      .map(({ connectionId, kind, message }) => `${connectionId} (${kind}): ${message}`)
-      .join("; ")}`,
-    fields: { unavailable: unavailable.length },
-  };
-}
-
 type AggregateOptions = {
   readonly source: Extract<Source, { readonly ok: true }>;
   readonly reader: NonNullable<ToolDeps["reader"]>;
@@ -159,11 +125,4 @@ function readAggregate(options: AggregateOptions): AggregateResult {
 
 function groupByOf(input: SummarizeTransactionsInput): GroupBy {
   return input.groupBy ?? GROUP_BY.category;
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
 }

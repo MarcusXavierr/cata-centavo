@@ -4,7 +4,7 @@ import { categoryById } from "../../core/category.ts";
 import { toDecimal } from "../format.ts";
 
 /** The field each axis names its key with, so a group reads as what it is. */
-const KEY_FIELDS: Readonly<Record<GroupBy, string>> = {
+export const KEY_FIELDS: Readonly<Record<GroupBy, string>> = {
   category: "category",
   month: "month",
   merchant: "merchant",
@@ -12,7 +12,10 @@ const KEY_FIELDS: Readonly<Record<GroupBy, string>> = {
   account: "accountId",
 };
 
-type LabelOf = (group: KeyedGroup, accounts: readonly Account[]) => string;
+/** Labels read only a group's identity, so a comparison row can be named by the same table. */
+type GroupIdentity = Pick<KeyedGroup, "key" | "name">;
+
+type LabelOf = (group: GroupIdentity, accounts: readonly Account[]) => string;
 
 const LABELS: Readonly<Record<GroupBy, LabelOf>> = {
   category: categoryLabel,
@@ -66,10 +69,15 @@ function formatGroup(group: TransactionGroup, groupBy: GroupBy, accounts: readon
   if (group.kind === "others") {
     return { others: true, label: "Outros", groupCount: group.groupCount, ...money };
   }
-  return { [KEY_FIELDS[groupBy]]: group.key, label: LABELS[groupBy](group, accounts), ...money };
+  return { [KEY_FIELDS[groupBy]]: group.key, label: labelOf(groupBy, group, accounts), ...money };
 }
 
-function categoryLabel(group: KeyedGroup): string {
+/** The human label for one group on one axis, the same in every tool that shows groups. */
+export function labelOf(groupBy: GroupBy, group: GroupIdentity, accounts: readonly Account[]): string {
+  return LABELS[groupBy](group, accounts);
+}
+
+function categoryLabel(group: GroupIdentity): string {
   if (group.key === null) {
     return "Uncategorized";
   }
@@ -81,15 +89,15 @@ function categoryLabel(group: KeyedGroup): string {
 }
 
 /** Month and merchant keys are already readable: `2026-01`, `IFOOD`. */
-function keyLabel(group: KeyedGroup): string {
+function keyLabel(group: GroupIdentity): string {
   return group.key ?? "";
 }
 
-function counterpartyLabel(group: KeyedGroup): string {
+function counterpartyLabel(group: GroupIdentity): string {
   return group.name ?? group.key ?? "Sem contraparte";
 }
 
-function accountLabel(group: KeyedGroup, accounts: readonly Account[]): string {
+function accountLabel(group: GroupIdentity, accounts: readonly Account[]): string {
   const account = accounts.find((candidate) => candidate.id === group.key);
   if (account === undefined) {
     throw new Error(`account ${String(group.key)} was not among the loaded accounts`);
