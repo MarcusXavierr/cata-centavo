@@ -8,7 +8,7 @@ Asked "what was my Santander bill last month", the assistant could not answer th
 
 **Phase 4 owns the first:** no tool reports a card's statement amount. `getBills` and `getBillSummary` are specified in ADR §14.3 and are being built right now, and they answer "what is the bill total" from Pluggy's own `totalAmount` rather than by summing rows.
 
-**This phase owns the second, which is more basic:** *no transaction tool can be pointed at an account.* `getTransactions` and `listTransactions` accept `accountType` and `accountSubtype`, so the narrowest expressible question is "all credit cards" — three cards in the author's wallet. And the rows come back carrying no account identity, so a caller cannot partition the merged result afterwards either. "The Santander's transactions" is not a question this server can be asked or answered with today.
+**This phase owns the second, which is more basic:** *no transaction tool can be pointed at an account.* `summarizeTransactions` and `listTransactions` accept `accountType` and `accountSubtype`, so the narrowest expressible question is "all credit cards" — three cards in the author's wallet. And the rows come back carrying no account identity, so a caller cannot partition the merged result afterwards either. "The Santander's transactions" is not a question this server can be asked or answered with today.
 
 The workaround that exists is telling. `getTransactionDetails` *does* return `accountId` (`src/mcp/tools/transaction-details.ts:107`), capped at 20 ids per call. Identifying which of 155 rows in one billing cycle belong to one card takes eight round trips to learn something the database knew in the first `SELECT`.
 
@@ -17,7 +17,7 @@ The workaround that exists is telling. `getTransactionDetails` *does* return `ac
 §14.2 line 616 gives the signature:
 
 ```
-getTransactions({ startDate, endDate, categories?, minAmount?, maxAmount?, accountType?, accountSubtype? })
+summarizeTransactions({ startDate, endDate, categories?, minAmount?, maxAmount?, accountType?, accountSubtype? })
 ```
 
 Three lines later, line 619: *"Phase 2 uses `/v2/transactions` and applies `startDate`, `endDate`, category, **account** and signed cent filters from the cache."*
@@ -46,7 +46,7 @@ So there is no new SQL, no new index (`transactions_by_account` exists), no cach
 
 `TransactionFilter.accountIds` is already a list and the SQL already builds an `IN`. A singular parameter would be a narrower surface wrapped over a wider one for no gain, and it cannot express "both of my Nubank accounts" — a real question on a wallet where one connection serves a checking account and a card. An agent that wants one account passes a one-element array.
 
-This also keeps `getTransactions` and `listTransactions` symmetric with `getBills(accountId)` and `getBalanceByAccount(accountId)` being singular for the right reason: those address one account by identity, this one filters a set.
+This also keeps `summarizeTransactions` and `listTransactions` symmetric with `getBills(accountId)` and `getBalanceByAccount(accountId)` being singular for the right reason: those address one account by identity, this one filters a set.
 
 ### An unknown id is `isError` content, never an empty result
 
@@ -64,7 +64,7 @@ The cost, stated rather than waved at: a UUID plus its key is roughly 20 tokens,
 
 `getTransactionDetails` already returns `accountId` and needs no change.
 
-### No `groupBy: account` on `getTransactions`
+### No `groupBy: account` on `summarizeTransactions`
 
 Phase 2's design closed PRD #4 with "category, single dimension, no `groupBy` parameter", and this phase does not reopen it. Filtering to one account and grouping by category answers "what did I spend on the Santander, by category" without a second grouping dimension. A per-account breakdown of one category is `listTransactions` with the same filter.
 
@@ -80,7 +80,7 @@ Phase 2's design closed PRD #4 with "category, single dimension, no `groupBy` pa
 
 ## Deliverables
 
-1. `accountIds?: string[]` on `getTransactions` and `listTransactions`, validated at the boundary and intersected against the configured accounts.
+1. `accountIds?: string[]` on `summarizeTransactions` and `listTransactions`, validated at the boundary and intersected against the configured accounts.
 2. An unknown id returns readable `isError` content naming the id.
 3. `accountId` on every `listTransactions` row.
 4. Updated tool descriptions in the three-part template — the description is the only discovery surface, and a filter nothing mentions is a filter nothing uses.

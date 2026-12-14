@@ -8,7 +8,7 @@ decision-makers: Marcus Xavier
 
 ## Context and Problem Statement
 
-`listTransactions` and `getTransactions` could filter by date, category, amount and account, but not by who was paid. Finding "every iFood order" meant paging the whole range and scanning descriptions in the model, and the same merchant shows up as `IFOOD`, `iFood *Restaurante`, `ifood.com` and `PAG*IFOOD`. A PIX counterparty is better identified by its CPF/CNPJ than by a description, which is often a generic `PIX ENVIADO`.
+`listTransactions` and `summarizeTransactions` could filter by date, category, amount and account, but not by who was paid. Finding "every iFood order" meant paging the whole range and scanning descriptions in the model, and the same merchant shows up as `IFOOD`, `iFood *Restaurante`, `ifood.com` and `PAG*IFOOD`. A PIX counterparty is better identified by its CPF/CNPJ than by a description, which is often a generic `PIX ENVIADO`.
 
 The cache already stores `description_norm`, written by `normalizeDescription` (uppercase, accents stripped, acquirer prefixes such as `PAG*` removed, trailing sequences and legal suffixes such as `LTDA` and `SA` dropped). It also stores `document`, digits only and indexed, which is absent on card rows (ADR-0001 §12.2). ADR-0001 §12.5 already says matching is a case-insensitive substring against the normalized form. Issue #26 asks for one optional `search` that also joins the `listTransactions` cursor.
 
@@ -16,7 +16,7 @@ The cache already stores `description_norm`, written by `normalizeDescription` (
 
 * What a person sees in a description must be findable, however the bank decorated it.
 * A search must never silently match every row. That would be a wrong total with no error.
-* The totals of `getTransactions` with a `search` must equal the sum of the matching `listTransactions` rows.
+* The totals of `summarizeTransactions` with a `search` must equal the sum of the matching `listTransactions` rows.
 * No cache migration and no new column for V1.
 * One input, as the issue specifies.
 

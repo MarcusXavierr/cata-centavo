@@ -8,7 +8,7 @@ decision-makers: Marcus Xavier
 
 ## Context and Problem Statement
 
-`getTransactions` grouped by top-level category only. ADR-0001 §14.2 and `docs/prd.md` open decision 4 closed that question on 2026-07-26: category, with up to ten sample ids per group. Questions like "how much did I spend at iFood this year?" or "how did groceries move month by month?" then force the model to page raw rows through `listTransactions` and add them up itself, which is exactly where totals go wrong. The server already sums in integer cents and already knows which rows are not spending.
+`summarizeTransactions` grouped by top-level category only. ADR-0001 §14.2 and `docs/prd.md` open decision 4 closed that question on 2026-07-26: category, with up to ten sample ids per group. Questions like "how much did I spend at iFood this year?" or "how did groceries move month by month?" then force the model to page raw rows through `listTransactions` and add them up itself, which is exactly where totals go wrong. The server already sums in integer cents and already knows which rows are not spending.
 
 A group's `total` was the signed sum of every row in it: income, transfers between the user's own accounts, card bill payments and future instalments included. Summing the groups therefore never gave the top-level `spent`, so "the months add up to what I spent" could not be answered from the response as it stood.
 

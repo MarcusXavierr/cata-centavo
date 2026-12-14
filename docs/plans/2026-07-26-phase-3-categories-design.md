@@ -29,7 +29,7 @@ A second, quieter dependency has the same exposure. `buildRollup` is called per 
 
 `categoryInput` (`src/mcp/tools/transaction-input.ts:8`) accepts only the 22 top-level ids, via `isCategoryId`. `storage/transactions.ts:139` filters `category_id IN (...)` against the **leaf** id Pluggy wrote. The roll-up to the 22 happens only in JavaScript, in `aggregate.ts:57`.
 
-So `getTransactions({categories: ["11000000"]})` returns only rows tagged exactly `11000000` and drops every row tagged with a child such as `11010000`, while the unfiltered call rolls those same children into the "Alimentos e bebidas" group. Two different totals for the same question, neither of them flagged. This is PRD item 1 — a confidently wrong number — and `tests/storage/transactions.test.ts:132` locks it in under the name "filters by leaf category", using a top-level id as though it were a leaf.
+So `summarizeTransactions({categories: ["11000000"]})` returns only rows tagged exactly `11000000` and drops every row tagged with a child such as `11010000`, while the unfiltered call rolls those same children into the "Alimentos e bebidas" group. Two different totals for the same question, neither of them flagged. This is PRD item 1 — a confidently wrong number — and `tests/storage/transactions.test.ts:132` locks it in under the name "filters by leaf category", using a top-level id as though it were a leaf.
 
 The fix falls out of the design rather than being bolted on: once every branch of the derivation emits one of the 22, the filter compares one vocabulary against itself.
 
@@ -184,7 +184,7 @@ That is also where the deadline bites. That pass only harvests anything while en
 
 **`setCounterpartyCategory({ document, category })`** — writes one manual counterparty row. Strips punctuation, rejects an empty document, accepts 11 or 14 digits and rejects any other length. Replaces a learned row for the same document. Returns `{ document, category, affected }`, where `affected` counts the cached transactions that now resolve through it — §12.6 requires that count, for the same reason `addRule` does: a number tells both model and user when a write is broader than they meant.
 
-**`getTransactions` / `listTransactions` / `getTransactionDetails`** — read the derived category instead of `category_id`, and expose `categorySrc`. No signature changes beyond `"none"` becoming legal in `categories`.
+**`summarizeTransactions` / `listTransactions` / `getTransactionDetails`** — read the derived category instead of `category_id`, and expose `categorySrc`. No signature changes beyond `"none"` becoming legal in `categories`.
 
 No unset tool. Setting a different category is the undo, and a delete verb can arrive later at no migration cost.
 

@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import type { Clock, TransactionFilter, TransactionStore } from "../../../src/core/contracts.ts";
 import type { TransactionReader } from "../../../src/core/transactions.ts";
 import { CATEGORIES } from "../../../src/core/category.ts";
-import { handleGetTransactions, handleListTransactions } from "../../../src/mcp/tools/transactions.ts";
+import { handleSummarizeTransactions, handleListTransactions } from "../../../src/mcp/tools/transactions.ts";
 
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
@@ -122,7 +122,7 @@ function lastFilterOf(deps: { readonly filters: readonly TransactionFilter[] }):
   return deps.filters.at(-1);
 }
 
-describe("getTransactions", () => {
+describe("summarizeTransactions", () => {
   const PARAMETER_CASES: readonly {
     readonly name: string;
     readonly input: Record<string, unknown>;
@@ -142,7 +142,7 @@ describe("getTransactions", () => {
   for (const { name, input, expected } of PARAMETER_CASES) {
     it(`passes ${name} through to the query`, async () => {
       const deps = depsWith();
-      await handleGetTransactions(deps, input);
+      await handleSummarizeTransactions(deps, input);
 
       const filter = lastFilterOf(deps);
       assert.ok(filter);
@@ -153,19 +153,19 @@ describe("getTransactions", () => {
   }
 
   it("rejects an invented category at the boundary", async () => {
-    const result = await handleGetTransactions(depsWith(), { ...RANGE, categories: ["alimentacao"] });
+    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["alimentacao"] });
 
     assert.equal(result.isError, true);
   });
 
   it("rejects a leaf category, which is not a filter vocabulary", async () => {
-    const result = await handleGetTransactions(depsWith(), { ...RANGE, categories: ["11010000"] });
+    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11010000"] });
 
     assert.equal(result.isError, true);
   });
 
   it("rejects an end date before the start date", async () => {
-    const result = await handleGetTransactions(depsWith(), { startDate: "2026-06-30", endDate: "2026-06-01" });
+    const result = await handleSummarizeTransactions(depsWith(), { startDate: "2026-06-30", endDate: "2026-06-01" });
 
     assert.equal(result.isError, true);
   });
@@ -187,7 +187,7 @@ describe("getTransactions", () => {
 
   for (const { name, deps, matches } of REFUSAL_CASES) {
     it(`refuses rather than returning a partial total: ${name}`, async () => {
-      const result = await handleGetTransactions(deps(), RANGE);
+      const result = await handleSummarizeTransactions(deps(), RANGE);
 
       assert.equal(result.isError, true);
       assert.match(textOf(result), matches);
@@ -196,20 +196,20 @@ describe("getTransactions", () => {
   }
 
   it("reads an empty period as empty rather than as a failure", async () => {
-    const result = await handleGetTransactions(depsWith(), RANGE);
+    const result = await handleSummarizeTransactions(depsWith(), RANGE);
 
     assert.notEqual(result.isError, true);
     assert.equal(JSON.parse(textOf(result)).spent, "0.00");
   });
 
   it("keeps a zero total through serialization", async () => {
-    const result = await handleGetTransactions(depsWith({ rows: [tx({ amountCents: 0 })] }), RANGE);
+    const result = await handleSummarizeTransactions(depsWith({ rows: [tx({ amountCents: 0 })] }), RANGE);
 
     assert.match(textOf(result), /"spent":"0\.00"/u);
   });
 
   it("does not trip the currency guard on a foreign purchase", async () => {
-    const result = await handleGetTransactions(depsWith({
+    const result = await handleSummarizeTransactions(depsWith({
       rows: [tx({ originalAmountCents: -2_000, originalCurrency: "USD" })],
     }), RANGE);
 
@@ -217,13 +217,13 @@ describe("getTransactions", () => {
   });
 
   it("labels groups from our own category list, not the fetched strings", async () => {
-    const result = await handleGetTransactions(depsWith({ rows: [tx({ categoryId: "05020000", amountCents: -100 })] }), RANGE);
+    const result = await handleSummarizeTransactions(depsWith({ rows: [tx({ categoryId: "05020000", amountCents: -100 })] }), RANGE);
 
     assert.equal(JSON.parse(textOf(result)).groups[0].label, CATEGORIES.transfers.pt);
   });
 
   it("derives today from the injected clock, in Sao Paulo", async () => {
-    const result = await handleGetTransactions(depsWith({
+    const result = await handleSummarizeTransactions(depsWith({
       rows: [tx({ localDate: "2026-06-30", amountCents: -100 })],
       clock: { now: () => new Date("2026-07-01T01:00:00.000Z") },
     }), RANGE);
@@ -340,14 +340,14 @@ function sumOf(groups: readonly GroupPayload[], field: "spent" | "received"): nu
 }
 
 async function getPayload(deps: ToolDeps, input: Record<string, unknown>): Promise<GetPayload> {
-  const result = await handleGetTransactions(deps, input);
+  const result = await handleSummarizeTransactions(deps, input);
   assert.notEqual(result.isError, true, textOf(result));
   return JSON.parse(textOf(result)) as GetPayload;
 }
 
 describe("search on both transaction tools (AT2)", () => {
   const TOOLS = [
-    { name: "getTransactions", call: (deps: ToolDeps, input: Record<string, unknown>) => handleGetTransactions(deps, input) },
+    { name: "summarizeTransactions", call: (deps: ToolDeps, input: Record<string, unknown>) => handleSummarizeTransactions(deps, input) },
     { name: "listTransactions", call: (deps: ToolDeps, input: Record<string, unknown>) => handleListTransactions(deps, { ...input, limit: 10 }) },
   ] as const;
 
@@ -393,7 +393,7 @@ describe("search on both transaction tools (AT2)", () => {
   });
 });
 
-describe("getTransactions without groupBy (AT3)", () => {
+describe("summarizeTransactions without groupBy (AT3)", () => {
   const ROWS = [
     tx({ id: "purchase", localDate: "2026-06-10", amountCents: -12_345, categoryId: "11010000" }),
     tx({ id: "refund", localDate: "2026-06-12", amountCents: 2_000, categoryId: "11010000" }),
@@ -451,7 +451,7 @@ describe("getTransactions without groupBy (AT3)", () => {
   });
 });
 
-describe("getTransactions groupBy axes (AT4)", () => {
+describe("summarizeTransactions groupBy axes (AT4)", () => {
   const HALF_YEAR = { startDate: "2026-01-01", endDate: "2026-06-30" };
   const ACCOUNTS = [account("acc-1"), account("acc-2", { institution: "Itaú", name: "Conta Corrente" })];
   const ACME = "11222333000144";
@@ -523,14 +523,14 @@ describe("getTransactions groupBy axes (AT4)", () => {
   });
 
   it("refuses an invented grouping at the boundary", async () => {
-    const result = await handleGetTransactions(deps(), { ...HALF_YEAR, groupBy: "day" });
+    const result = await handleSummarizeTransactions(deps(), { ...HALF_YEAR, groupBy: "day" });
 
     assert.equal(result.isError, true);
     assert.match(textOf(result), /groupBy/u);
   });
 });
 
-describe("getTransactions caps merchants and counterparties (AT5)", () => {
+describe("summarizeTransactions caps merchants and counterparties (AT5)", () => {
   const YEAR = { startDate: "2026-01-01", endDate: "2026-06-30" };
 
   /** Nineteen clear leaders, a tie at the cut, then four small merchants. */

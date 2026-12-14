@@ -15,7 +15,7 @@ import { registerListInstalmentPlans } from "./tools/instalment-plans.ts";
 import { registerListRecurringPayments } from "./tools/recurring-payments.ts";
 import { registerListSources } from "./tools/sources.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
-import { registerGetTransactions, registerListTransactions } from "./tools/transactions.ts";
+import { registerSummarizeTransactions, registerListTransactions } from "./tools/transactions.ts";
 import { registerGetInvestments } from "./tools/investments.ts";
 import { registerGetLoans } from "./tools/loans.ts";
 import { registerSetCategory, registerSetCounterpartyCategory } from "./tools/set-category.ts";
@@ -41,7 +41,7 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerGetAccounts,
   registerGetBalanceByAccount,
   registerGetBalance,
-  registerGetTransactions,
+  registerSummarizeTransactions,
   registerListTransactions,
   registerGetTransactionDetails,
   registerGetInvestments,

@@ -31,7 +31,7 @@ export type FormatResponseOptions = {
   readonly dataThrough: ReadonlyMap<string, string>;
 };
 
-/** The `getTransactions` payload: money as decimal strings, every group labelled for a human. */
+/** The `summarizeTransactions` payload: money as decimal strings, every group labelled for a human. */
 export function formatResponse(options: FormatResponseOptions): unknown {
   const { result, groupBy, range, currency, accounts } = options;
   return {

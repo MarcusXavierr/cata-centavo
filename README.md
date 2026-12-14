@@ -139,7 +139,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 - `getBalanceByAccount`: the current figures and details for one account.
 
 **Spending**
-- `getTransactions`: totals spending and income over a date range, grouped by category, month, merchant, counterparty or account. Every group reports what was spent and received in it.
+- `summarizeTransactions`: totals spending and income over a date range, grouped by category, month, merchant, counterparty or account. Every group reports what was spent and received in it.
 - `listTransactions`: individual transactions over a date range, paged.
 - Both take an optional `search`: part of a description (accents and case don't matter) or a CPF/CNPJ.
 - `getTransactionDetails`: full details for a bounded set of transaction ids.

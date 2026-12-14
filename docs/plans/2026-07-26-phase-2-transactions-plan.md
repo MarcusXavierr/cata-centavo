@@ -2,7 +2,7 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` to implement this plan task-by-task.
 
-**Goal:** Ship `getTransactions`, `listTransactions` and `getTransactionDetails`, backed by the first real `cache.db` table and a cursor walk over `GET /v2/transactions`.
+**Goal:** Ship `summarizeTransactions`, `listTransactions` and `getTransactionDetails`, backed by the first real `cache.db` table and a cursor walk over `GET /v2/transactions`.
 
 **Architecture:** Pluggy is reached through `src/pluggy/`, whose cursor walk returns our `Transaction` domain type with the sign already normalized. Every filtering, grouping and roll-up rule lives in `src/core/`, pure and I/O-free. `src/storage/transactions.ts` is a typed relational cache whose one write method is synchronous and convergent. `src/mcp/` registers three tools and receives everything by injection; only `src/bin/` constructs infrastructure.
 
@@ -1862,7 +1862,7 @@ git commit -m "refactor: share the tool result helpers"
 
 ---
 
-## Task 13: `getTransactions`
+## Task 13: `summarizeTransactions`
 
 **Files:**
 - Create: `src/mcp/tools/transactions.ts`
@@ -1873,7 +1873,7 @@ git commit -m "refactor: share the tool result helpers"
 Every tool description follows the three-part template, because descriptions are the only discovery surface a model gets.
 
 ```ts
-export const GET_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category.
+export const SUMMARIZE_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category.
 
 Use this tool when:
 - You need to know how much was spent in a period, overall or in one category.
@@ -1911,7 +1911,7 @@ const PARAMETER_CASES: readonly {
 for (const { name, input, expected } of PARAMETER_CASES) {
   it(`passes ${name} through to the query`, async () => {
     const deps = depsWith(recordingStore());
-    await handleGetTransactions(deps, input);
+    await handleSummarizeTransactions(deps, input);
 
     const filter = lastFilterOf(deps);
     assert.ok(filter);
@@ -1922,7 +1922,7 @@ for (const { name, input, expected } of PARAMETER_CASES) {
 }
 
 it("rejects an invented category at the boundary", async () => {
-  const result = await handleGetTransactions(depsWith(), { ...RANGE, categories: ["alimentacao"] });
+  const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["alimentacao"] });
 
   // Free-form strings let an agent invent `alimentacao` and `alimentação` in one
   // database and break every aggregate (ADR §12.4).
@@ -1930,7 +1930,7 @@ it("rejects an invented category at the boundary", async () => {
 });
 
 it("rejects an end date before the start date", async () => {
-  const result = await handleGetTransactions(depsWith(), { startDate: "2026-06-30", endDate: "2026-06-01" });
+  const result = await handleSummarizeTransactions(depsWith(), { startDate: "2026-06-30", endDate: "2026-06-01" });
 
   assert.equal(result.isError, true);
 });
@@ -1943,7 +1943,7 @@ const REFUSAL_CASES: readonly { readonly name: string; readonly deps: () => Tool
 
 for (const { name, deps, matches } of REFUSAL_CASES) {
   it(`refuses rather than returning a partial total: ${name}`, async () => {
-    const result = await handleGetTransactions(deps(), RANGE);
+    const result = await handleSummarizeTransactions(deps(), RANGE);
 
     assert.equal(result.isError, true);
     assert.match(textOf(result), matches);
@@ -1952,7 +1952,7 @@ for (const { name, deps, matches } of REFUSAL_CASES) {
 }
 
 it("reads an empty period as empty rather than as a failure", async () => {
-  const result = await handleGetTransactions(depsWith(emptyStore()), RANGE);
+  const result = await handleSummarizeTransactions(depsWith(emptyStore()), RANGE);
 
   assert.notEqual(result.isError, true);
   assert.equal(JSON.parse(textOf(result)).spent, "0.00");
@@ -1965,13 +1965,13 @@ it("keeps a zero total through serialization", () => {
 });
 
 it("does not trip the currency guard on a foreign purchase", async () => {
-  const result = await handleGetTransactions(depsWith(storeWithForeignPurchase()), RANGE);
+  const result = await handleSummarizeTransactions(depsWith(storeWithForeignPurchase()), RANGE);
 
   assert.notEqual(result.isError, true);
 });
 
 it("labels groups from our own category list, not the fetched strings", async () => {
-  const result = await handleGetTransactions(depsWith(seededStore()), RANGE);
+  const result = await handleSummarizeTransactions(depsWith(seededStore()), RANGE);
 
   // Pluggy's descriptionTranslated carries "Transferências- DOC" with a missing
   // space; the recon warns the Portuguese strings are not clean display text.
@@ -1981,7 +1981,7 @@ it("labels groups from our own category list, not the fetched strings", async ()
 it("derives today from the injected clock, in São Paulo", async () => {
   const deps = depsWith(storeWithRow({ localDate: "2026-06-30" }), fixedClock(new Date("2026-07-01T01:00:00.000Z")));
 
-  const result = await handleGetTransactions(deps, RANGE);
+  const result = await handleSummarizeTransactions(deps, RANGE);
 
   // 22:00 on 30 June locally. A UTC-derived "today" moves the evening's
   // purchases into `upcoming` and reports nothing spent.
@@ -1997,7 +1997,7 @@ it("derives today from the injected clock, in São Paulo", async () => {
 
 ```bash
 git add src/mcp/tools/transactions.ts tests/mcp/tools/transactions.test.ts
-git commit -m "feat: add the getTransactions tool"
+git commit -m "feat: add the summarizeTransactions tool"
 ```
 
 ---

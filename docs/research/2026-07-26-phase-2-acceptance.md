@@ -4,7 +4,7 @@ Run on 2026-07-26 against the three configured Pluggy connections and six accoun
 
 ## Results
 
-- `getTransactions` for 2026-06-01 through 2026-06-30 returned `spent: 23169.31` and `received: 18919.72` in BRL, covering all six accounts.
+- `summarizeTransactions` for 2026-06-01 through 2026-06-30 returned `spent: 23169.31` and `received: 18919.72` in BRL, covering all six accounts.
 - The immediate repeat returned the same totals and did not walk the connections again.
 - The isolated cache-population run produced six walk log entries. Every entry reported `deleted: 0`. The repeat produced no walk entries.
 - Filtering to the top-level supermarket category returned `spent: 1276.67`, `received: 0.00`, across 31 rows.

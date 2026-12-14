@@ -375,7 +375,7 @@ Matching by CNPJ is ideal and only exists off-card. On cards we are forced to ma
 
 **`document` needs an explicit absent representation before it can be a join key.** §12.1 already notes `paymentData` has holes. §16 found the sharper form of the problem: in the prior implementation `documentNumber` is a value type, so a missing counterparty deserializes to `{type: "", value: ""}` and the response layer then strips the empty string entirely. If we let "absent" collapse to `""`, the counterparty subselect joins every document-less transaction to every other one and mass-mislabels them. `transactions.document` must be `NULL` when absent — never `''` — and `setCounterpartyCategory` must reject an empty document.
 
-**Why the MCC map is a table and not a constant in code.** `getTransactions` accepts a `categories` filter (§14.2), and that filter runs in SQL. A map living in JavaScript cannot participate in the query, so filtering would silently return only overridden rows and omit every MCC-derived one. The map is therefore seeded into `cache.db.mcc_categories` by the migration that creates it — static reference data, rebuilt from code on every cache drop, never user-editable.
+**Why the MCC map is a table and not a constant in code.** `summarizeTransactions` accepts a `categories` filter (§14.2), and that filter runs in SQL. A map living in JavaScript cannot participate in the query, so filtering would silently return only overridden rows and omit every MCC-derived one. The map is therefore seeded into `cache.db.mcc_categories` by the migration that creates it — static reference data, rebuilt from code on every cache drop, never user-editable.
 
 An override always beats a rule. Among rules, the **most specific** wins — measured by how many non-null criteria it uses. Ties break on `created_at DESC`, so the most recent correction wins.
 
@@ -479,7 +479,7 @@ A **pure** function living in `core/`, applied in two places: when writing `tran
 
 This is the highest-value unit test in the project; feed it real cases as they appear, and expect the prefix list to grow with experience rather than be right the first time. Matching is case-insensitive substring against the normalized form — exact match is useless, since the same merchant shows up as `DEIVYN LANCHES`, `PAG*DEIVYN` and `DEIVYN LANCHES LTDA 03/12`.
 
-Normalization ships in V1 even without rules. Not because overrides need it — `setCategory` is keyed purely on transaction id and never reads `description_norm` — but because **retrofitting it later means rewriting every cached row**, and because grouping by normalized description is what lets the agent (and `getTransactions`' aggregates) present "you spent at Deivyn 7 times" instead of seven unrelated strings. The V2 discoverability resource in §12.8 depends on it too.
+Normalization ships in V1 even without rules. Not because overrides need it — `setCategory` is keyed purely on transaction id and never reads `description_norm` — but because **retrofitting it later means rewriting every cached row**, and because grouping by normalized description is what lets the agent (and `summarizeTransactions`' aggregates) present "you spent at Deivyn 7 times" instead of seven unrelated strings. The V2 discoverability resource in §12.8 depends on it too.
 
 Regex matching is **out of V1**: it arrives as user input, needs validation, risks ReDoS stalling the server, and is more power than the real cases need. Adding it later needs no migration — a `match_mode` column defaulting to `'contains'` would cover it.
 
@@ -581,7 +581,9 @@ Use this tool when:
 Returns: <what comes back, in domain terms>
 ```
 
-The "Use this tool when" block is what stops a model from reaching for `listTransactions` when it wanted `getTransactions` aggregates. Write it for every tool, including the trivial ones.
+The "Use this tool when" block is what stops a model from reaching for `listTransactions` when it wanted `summarizeTransactions` aggregates. Write it for every tool, including the trivial ones.
+
+> **Amendment, 2026-12-13 — `getTransactions` is renamed `summarizeTransactions`.** The block alone did not stop it. Asked how much went to Uber in a year, an agent paged `listTransactions` and added up the rows itself, which skips the server's integer-cent sum and its own-account transfer exclusion. "get" and "list" read as two ways to fetch the same rows, and a tool list shows only the first line of a description, so the block never got read. The aggregate tool is now named for what it does, and the first line of `listTransactions` sends totals to it. This breaks callers of the old name, starting in 0.4.0.
 
 **Open naming question, unresolved.** The Go implementation uses `snake_case` (`list_accounts`, `get_current_bill`); this document has used `camelCase` throughout, following [Pierre's MCP API](https://docs.pierre.finance/api-reference/mcp/introduction), which is the reference this project otherwise tracks. Pick one before phase 1 and apply it uniformly — the inventory below is written in camelCase and would need a mechanical pass if snake_case wins.
 
@@ -615,7 +617,7 @@ Excluding `LOAN` follows the same logic (a debt is not money you have). Excludin
 
 ### 14.2 Read tools — transactions
 
-**`getTransactions({ startDate, endDate, categories?, minAmount?, maxAmount?, accountType?, accountSubtype? })`** — V1 · effort: medium
+**`summarizeTransactions({ startDate, endDate, categories?, minAmount?, maxAmount?, accountType?, accountSubtype? })`** — V1 · effort: medium
 The core of the project. Pluggy's endpoint **requires `accountId`** — it does not accept an `itemId`, and it filters by neither category nor amount. So the flow is: resolve accounts → paginate each one → merge → filter locally. Category filtering works in V1 despite categories being derived, because the derivation happens in the same SQL query (§12.3).
 
 Phase 2 uses `/v2/transactions` and applies `startDate`, `endDate`, category, account and signed cent filters from the cache. `minAmountCents` and `maxAmountCents` are bounds on the normalized signed amount. Groups roll up to the 22 top-level categories. Transfers between the user's own accounts and credit-card bill payments remain visible in `groups`, but their leaf ids are excluded from `spent` and `received`.
@@ -630,7 +632,7 @@ This is the highest-cost silent failure available to this project: nothing error
 
 > **Amendment, 2026-07-26 — `GET /transactions` is gone, and the rule above cannot be followed.** All six accounts answer with the same body: 410, `codeDescription: ENDPOINT_DEPRECATED`, *"This endpoint is deprecated. Use GET /v2/transactions with cursor pagination instead."* Not a 404, and not a deprecation header on a working response. There is no fallback.
 >
-> The v2 envelope is two keys, `{ results, next }`. **No `total`, no `totalPages`, no `page`.** `pageSize`, `limit`, `page`, `perPage`, `first`, `from`, `to` and `itemId` are each rejected with a 400 naming the offending parameter (`property pageSize should not exist`); `accountId` is required and is the only parameter accepted alongside `after`. **The server picks the page size** — 500 observed on a full page, 53 on a tail, 3 on an account holding 3. **`next` is a relative query string, not a URL**: it begins with `?`, carries no host and no path, and the correct join is `${BASE}/v2/transactions${next}`. There is also no server-side date filter, so `getTransactions`' `startDate` / `endDate` is applied by us after fetching, or served from the cache.
+> The v2 envelope is two keys, `{ results, next }`. **No `total`, no `totalPages`, no `page`.** `pageSize`, `limit`, `page`, `perPage`, `first`, `from`, `to` and `itemId` are each rejected with a 400 naming the offending parameter (`property pageSize should not exist`); `accountId` is required and is the only parameter accepted alongside `after`. **The server picks the page size** — 500 observed on a full page, 53 on a tail, 3 on an account holding 3. **`next` is a relative query string, not a URL**: it begins with `?`, carries no host and no path, and the correct join is `${BASE}/v2/transactions${next}`. There is also no server-side date filter, so `summarizeTransactions`' `startDate` / `endDate` is applied by us after fetching, or served from the cache.
 >
 > **Say it plainly: the invariant is gone, not relocated to a different field.** "Terminate on the reported total, not on a short page, and assert it" has nothing left to assert against, and a short page now carries no information at all — the 53-row tail and the 3-row single page are the same shape. What replaces it, for `/v2/transactions` only:
 >
@@ -659,7 +661,7 @@ The rule is therefore "**aggregated by default, explicit paging with a hard ceil
 **`getTransactionDetails(ids: string[])`** — V1 · effort: low
 Full domain rows for an explicit set of at most 20 ids. Money crosses the MCP boundary as decimal strings. The response exposes our names for counterparty, payment, instalment, purchase, MCC and bill fields; it does not return Pluggy's `paymentData` or `creditCardMetadata` blobs.
 
-> **Amendment, 2026-07-26 — Phase 2 is implemented.** `getTransactions` groups by the 22 top-level category ids, accepts signed cent filters, and excludes the transfer leaves `04000000` and `05100000` from the headline totals. `listTransactions` is cursor-paged with a hard limit of 100. `getTransactionDetails` is capped at 20 ids and returns the normalized domain shape.
+> **Amendment, 2026-07-26 — Phase 2 is implemented.** `summarizeTransactions` groups by the 22 top-level category ids, accepts signed cent filters, and excludes the transfer leaves `04000000` and `05100000` from the headline totals. `listTransactions` is cursor-paged with a hard limit of 100. `getTransactionDetails` is capped at 20 ids and returns the normalized domain shape.
 
 **`getInstallments()`** — V1 · effort: **high** · implement last
 There is no "installment purchase" entity in Pluggy. It is reconstructed from card metadata: `installmentNumber`, `totalInstallments`, `totalAmount` (the sum of all installments), `payeeMCC`, `cardNumber`, `billId`. Group by `description|totalAmount|totalInstallments`, take the max `installmentNumber` as paid, and derive what remains.
@@ -782,7 +784,7 @@ It **mitigates pitfall #7** (revoked consent returns empty data, not an error) o
 | `getAccounts` | V1 | `/accounts` + `/investments` + `/loans` per item | medium |
 | `getBalance` | V1 | derived from `/accounts` | trivial |
 | `getBalanceByAccount` | V1 | `GET /accounts/{id}` | trivial |
-| `getTransactions` | V1 | `/v2/transactions` cursor walk + cache | medium |
+| `summarizeTransactions` | V1 | `/v2/transactions` cursor walk + cache | medium |
 | `listTransactions` | V1 | cache, paged, `limit <= 100` | low |
 | `getTransactionDetails` | V1 | cache | low |
 | `getBills` | V1 | live `GET /bills?accountId=` | low |
@@ -896,9 +898,9 @@ Capture the raw JSON as test fixtures. Pluggy's Discord is the support channel f
 
 ### Phase 2 — Transactions
 
-`getTransactions` (aggregates with capped `sampleIds`), `listTransactions` (paged, `limit <= 100`) and `getTransactionDetails`. Description normalization lands here, because `description_norm` is written on cache insert. The response shape and its token budget must be settled here — this is the tool that can blow a context window.
+`summarizeTransactions` (aggregates with capped `sampleIds`), `listTransactions` (paged, `limit <= 100`) and `getTransactionDetails`. Description normalization lands here, because `description_norm` is written on cache insert. The response shape and its token budget must be settled here — this is the tool that can blow a context window.
 
-Note this phase consumes the category list fixed in phase 1, since `getTransactions` takes a `categories?` filter validated against it.
+Note this phase consumes the category list fixed in phase 1, since `summarizeTransactions` takes a `categories?` filter validated against it.
 
 *Delivers:* the core of the product. *Answers:* the real quality of the data, and therefore how much categorization work remains.
 
@@ -911,7 +913,7 @@ Research Pierre's taxonomy, fix the N categories, build the MCC → category tab
 - *Fixing the category list* is a pure decision, depends on nothing, and should be pulled **forward to Phase 1** — see the ordering note below.
 - *Mapping MCC → category* is empirical. §12.4 step 3 says to cover "the codes that actually show up in real statements", which is data from Phase 0.5 and Phase 2. It cannot be completed before them.
 
-**Ordering correction.** §12.4 calls taxonomy "the *first* implementation decision" and §12.12 calls it "Blocks V1", yet it sits fourth here. Both cannot be true. The resolution: **the category list moves into Phase 1** (it is a decision, and `getTransactions` in Phase 2 takes a `categories?` parameter validated against it — a Phase-2 tool cannot consume a Phase-3 artifact). The MCC mapping stays in Phase 3, where the data exists. What "blocks V1" accurately means is "blocks any tool that names a category", not "blocks all work".
+**Ordering correction.** §12.4 calls taxonomy "the *first* implementation decision" and §12.12 calls it "Blocks V1", yet it sits fourth here. Both cannot be true. The resolution: **the category list moves into Phase 1** (it is a decision, and `summarizeTransactions` in Phase 2 takes a `categories?` parameter validated against it — a Phase-2 tool cannot consume a Phase-3 artifact). The MCC mapping stays in Phase 3, where the data exists. What "blocks V1" accurately means is "blocks any tool that names a category", not "blocks all work".
 
 Ships `setCategory`, `setCounterpartyCategory`, the `mcc_categories` seed table, and the three-lookup `COALESCE` query of §12.3.
 
@@ -1058,7 +1060,7 @@ Decisions this document names but does not make. Each says what it blocks, so a 
 - **Test fixtures without committing real bank statements** to a public repository (§1 makes the repo public). Blocks phase 0.5, which is where fixtures get captured.
 - **`camelCase` or `snake_case`** for tool names (§14.0). Mechanical to apply, expensive to change after the README documents it. Blocks phase 1.
 - **The `isError`-content versus protocol-error split** (§16.4), per failure class. Our loudest designed failure — revoked consent — is worthless if it lands in the channel the model cannot read. Blocks phase 1.
-- **The aggregate grouping of `getTransactions`** — `sampleIds` and the cap are settled (§14.2), but *what the groups are* (category? merchant? account? month?) is not, and the token budget follows from it. Blocks phase 2.
+- **The aggregate grouping of `summarizeTransactions`** — `sampleIds` and the cap are settled (§14.2), but *what the groups are* (category? merchant? account? month?) is not, and the token budget follows from it. Blocks phase 2.
 - ~~**`manageClosingDate` as one tool with an `operation` enum, versus three verbs** (§14.3). Blocks phase 4.~~ **Closed 2026-07-27:** `listClosingDays`, `setClosingDay` and `deleteClosingDay`.
 
 Two more are empirical rather than decisions, and Phase 0.5 exists to answer them: transaction id stability across re-sync (which §12's whole override design rests on) and whether Connector 200 is a regulated or Direct connector (which three separate decisions branch on blindly).

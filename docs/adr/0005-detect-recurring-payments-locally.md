@@ -39,7 +39,7 @@ The rules, implemented in `src/core/recurring-payments.ts` and `src/core/recurri
 * Cadence. The last gap picks the band, inclusive: weekly 6–8 days with at least 4 charges, monthly 25–35 days with at least 3, yearly 350–380 days with at least 2. The chain reaches back while every gap stays in that band.
 * Activity. A recurrence is active while its last charge is at most about 1.5 times the cadence (10, 45 or 547 days) behind its connection's `dataThrough`, not behind today, so a connection whose feed is late does not make everything look cancelled. Inactive ones are hidden unless `includeInactive` is set.
 * Instalments are not recurrences, except a counter that restarted after completing (the ANUIDADE DIFERENCIADA case, 1/12..12/12 and then 1/12 again), which is a perpetual fee in disguise and counts. The wrap rule moved out of `bill-rows.ts` into `src/core/instalment-wrap.ts` so the bill summary and this tool share it.
-* Transfers between the user's own accounts and card bill payments are excluded with `isSelfTransfer`, the same rule `getTransactions` uses.
+* Transfers between the user's own accounts and card bill payments are excluded with `isSelfTransfer`, the same rule `summarizeTransactions` uses.
 * An unavailable connection degrades to a partial answer with `unavailable` and `notice`, as in `listInstalmentPlans`.
 
 ### Consequences

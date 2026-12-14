@@ -13,7 +13,7 @@ import { formatResponse } from "./transactions-format.ts";
 
 export { handleListTransactions, registerListTransactions, LIST_TRANSACTIONS_DESCRIPTION } from "./list-transactions.ts";
 
-export const GET_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category, month, merchant, counterparty or account.
+export const SUMMARIZE_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category, month, merchant, counterparty or account.
 
 Use this tool when:
 - You need to know how much was spent in a period, overall or in one category.
@@ -25,29 +25,29 @@ Use this tool when:
 
 Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks.`;
 
-const getTransactionsInput = transactionFilterFields.extend({
+const summarizeTransactionsInput = transactionFilterFields.extend({
   groupBy: z.enum(GROUP_BY).optional(),
 }).superRefine(validateRange);
 
-type GetTransactionsInput = z.infer<typeof getTransactionsInput>;
+type SummarizeTransactionsInput = z.infer<typeof summarizeTransactionsInput>;
 
-export function registerGetTransactions(server: McpServer, deps: ToolDeps): void {
+export function registerSummarizeTransactions(server: McpServer, deps: ToolDeps): void {
   server.registerTool(
-    "getTransactions",
-    { description: GET_TRANSACTIONS_DESCRIPTION, inputSchema: getTransactionsInput },
-    async (input) => handleGetTransactions(deps, input),
+    "summarizeTransactions",
+    { description: SUMMARIZE_TRANSACTIONS_DESCRIPTION, inputSchema: summarizeTransactionsInput },
+    async (input) => handleSummarizeTransactions(deps, input),
   );
 }
 
-export async function handleGetTransactions(deps: ToolDeps, input: unknown): Promise<CallToolResult> {
+export async function handleSummarizeTransactions(deps: ToolDeps, input: unknown): Promise<CallToolResult> {
   const startedAt = Date.now();
-  const parsed = getTransactionsInput.safeParse(input);
+  const parsed = summarizeTransactionsInput.safeParse(input);
   if (!parsed.success) {
     return finishToolError(deps.log, startedAt, validationMessage(parsed.error), { outcome: "invalid-input" });
   }
 
-  const log = deps.log.child({ tool: "getTransactions" });
-  log.info({}, "getTransactions started");
+  const log = deps.log.child({ tool: "summarizeTransactions" });
+  log.info({}, "summarizeTransactions started");
   if (!deps.source.ok) {
     return finishToolError(log, startedAt, configurationProblems(deps.source.problems), { problems: deps.source.problems.length });
   }
@@ -55,18 +55,18 @@ export async function handleGetTransactions(deps: ToolDeps, input: unknown): Pro
     return finishToolError(log, startedAt, "Transaction reader is unavailable.", { outcome: "reader-unavailable" });
   }
 
-  return executeGetTransactions({ deps, input: parsed.data, startedAt, log, reader: deps.reader });
+  return executeSummarizeTransactions({ deps, input: parsed.data, startedAt, log, reader: deps.reader });
 }
 
 type ExecuteOptions = {
   readonly deps: ToolDeps;
-  readonly input: GetTransactionsInput;
+  readonly input: SummarizeTransactionsInput;
   readonly startedAt: number;
   readonly log: ToolDeps["log"];
   readonly reader: NonNullable<ToolDeps["reader"]>;
 };
 
-async function executeGetTransactions(options: ExecuteOptions): Promise<CallToolResult> {
+async function executeSummarizeTransactions(options: ExecuteOptions): Promise<CallToolResult> {
   const { deps, input, startedAt, log, reader } = options;
   if (!deps.source.ok) {
     return finishToolError(log, startedAt, configurationProblems(deps.source.problems), { problems: deps.source.problems.length });
@@ -94,7 +94,7 @@ async function executeGetTransactions(options: ExecuteOptions): Promise<CallTool
       dataThrough: reader.dataThrough(loaded.accounts.map((account) => account.id), aggregateResult.today),
     });
 
-    log.info({ durationMs: Date.now() - startedAt, outcome: "ok", rows: aggregateResult.rows }, "getTransactions finished");
+    log.info({ durationMs: Date.now() - startedAt, outcome: "ok", rows: aggregateResult.rows }, "summarizeTransactions finished");
     return textResult(response);
   } catch (error) {
     return finishToolError(log, startedAt, `Cannot read transactions: ${messageOf(error)}`, { outcome: "failure" });
@@ -139,7 +139,7 @@ function unavailableRefusal(
 type AggregateOptions = {
   readonly source: Extract<Source, { readonly ok: true }>;
   readonly reader: NonNullable<ToolDeps["reader"]>;
-  readonly input: GetTransactionsInput;
+  readonly input: SummarizeTransactionsInput;
   readonly accounts: readonly Account[];
   readonly clock: ToolDeps["clock"];
 };
@@ -157,7 +157,7 @@ function readAggregate(options: AggregateOptions): AggregateResult {
   return { result: aggregate(rows, today, groupByOf(options.input)), rows: rows.length, today };
 }
 
-function groupByOf(input: GetTransactionsInput): GroupBy {
+function groupByOf(input: SummarizeTransactionsInput): GroupBy {
   return input.groupBy ?? GROUP_BY.category;
 }
 

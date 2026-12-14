@@ -39,7 +39,7 @@ export type MccMapping = {
  * so nobody mistakes one for a 192-sample unanimous mapping.
  *
  * Seeded into `cache.db.mcc_categories` rather than consulted from JavaScript,
- * because `getTransactions`' `categories` filter runs in SQL (ADR §12.2).
+ * because `summarizeTransactions`' `categories` filter runs in SQL (ADR §12.2).
  */
 export const MCC_CATEGORIES: readonly MccMapping[] = [
   { mcc:  780, category: CATEGORIES.transfers.id,        samples:   2, agreeing:   2 },

@@ -31,7 +31,7 @@ describe("MCP server", () => {
       "getAccounts",
       "getBalanceByAccount",
       "getBalance",
-      "getTransactions",
+      "summarizeTransactions",
       "listTransactions",
       "getTransactionDetails",
       "getInvestments",
@@ -47,11 +47,11 @@ describe("MCP server", () => {
       "listRecurringPayments",
       "listSources",
     ]);
-    for (const name of ["getTransactions", "listTransactions"]) {
+    for (const name of ["summarizeTransactions", "listTransactions"]) {
       const properties = result.tools.find((tool) => tool.name === name)?.inputSchema.properties as Record<string, { type?: string }> | undefined;
       assert.equal(properties?.["search"]?.type, "string", name);
     }
-    const getProperties = result.tools.find((tool) => tool.name === "getTransactions")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
+    const getProperties = result.tools.find((tool) => tool.name === "summarizeTransactions")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
     assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
 
     await client.close();
@@ -86,7 +86,7 @@ describe("MCP server", () => {
     await server.close();
   });
 
-  it("searches by text or CNPJ end to end, and getTransactions totals what listTransactions lists", async () => {
+  it("searches by text or CNPJ end to end, and summarizeTransactions totals what listTransactions lists", async () => {
     const row = (id: string, description: string, amountCents: number, document: string | null = null) => tx({
       id, accountId: "acc-1", connectionId: "conn-1", localDate: "2026-05-10", amountCents, description,
       descriptionNorm: normalizeDescription(description), document,
@@ -122,7 +122,7 @@ describe("MCP server", () => {
       assert.deepEqual(idsOf(await call("listTransactions", { search, limit: 100 })), ["pix-in", "pix-out"]);
     }
 
-    const totals = await call("getTransactions", { search: "ifood" });
+    const totals = await call("summarizeTransactions", { search: "ifood" });
     const listedSpent = listed.transactions.reduce((sum: number, { amount }: { amount: string }) => sum - Number(amount.replace(".", "")), 0);
     assert.equal(totals.spent, `${Math.trunc(listedSpent / 100)}.${String(listedSpent % 100).padStart(2, "0")}`);
     assert.equal(totals.groups.reduce((sum: number, { count }: { count: number }) => sum + count, 0), listed.transactions.length);

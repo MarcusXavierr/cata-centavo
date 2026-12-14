@@ -1,7 +1,7 @@
 import { isSelfTransfer } from "./self-transfer.ts";
 import type { DerivedTransaction } from "./transaction.ts";
 
-/** The axes `getTransactions` can group by. A closed vocabulary, never free text. */
+/** The axes `summarizeTransactions` can group by. A closed vocabulary, never free text. */
 export const GROUP_BY = {
   category: "category",
   month: "month",

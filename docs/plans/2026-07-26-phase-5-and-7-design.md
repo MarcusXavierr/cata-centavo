@@ -256,7 +256,7 @@ Sixteen lines today, of which the categories section is worth keeping almost ver
 
 ### The tools
 
-Grouped as: accounts and balances (`getAccounts`, `getBalance`, `getBalanceByAccount`), spending (`getTransactions`, `listTransactions`, `getTransactionDetails`), credit cards (`getBills`, `getBillSummary`, `getInstallments`, `manageClosingDate`), categories (`setCategory`, `setCounterpartyCategory`), diagnostics (`listSources`).
+Grouped as: accounts and balances (`getAccounts`, `getBalance`, `getBalanceByAccount`), spending (`summarizeTransactions`, `listTransactions`, `getTransactionDetails`), credit cards (`getBills`, `getBillSummary`, `getInstallments`, `manageClosingDate`), categories (`setCategory`, `setCounterpartyCategory`), diagnostics (`listSources`).
 
 Each gets one line describing **what it answers, in domain terms** — no parameters, no return shapes. Two reasons. The exact surface is published by each tool's own MCP description, which is where a model reads it and where it cannot drift out of sync. And the four credit-card tools are being built on a parallel branch: a README that documented their parameters would be asserting a signature this branch has never run, and §14.3's `operation`-enum question is still open, which is exactly where `getBillSummary` may still change shape.
 

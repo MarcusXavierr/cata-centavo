@@ -354,7 +354,7 @@ Replace the file, keeping today's "Categories, and one asymmetry worth knowing a
 ## Security               §9, stated rather than assumed
 ```
 
-**The tools,** grouped by what the user wants rather than by module: accounts and balances (`getAccounts`, `getBalance`, `getBalanceByAccount`) · spending (`getTransactions`, `listTransactions`, `getTransactionDetails`) · credit cards (`getBills`, `getBillSummary`, `getInstallments`, `manageClosingDate`) · categories (`setCategory`, `setCounterpartyCategory`) · diagnostics (`listSources`).
+**The tools,** grouped by what the user wants rather than by module: accounts and balances (`getAccounts`, `getBalance`, `getBalanceByAccount`) · spending (`summarizeTransactions`, `listTransactions`, `getTransactionDetails`) · credit cards (`getBills`, `getBillSummary`, `getInstallments`, `manageClosingDate`) · categories (`setCategory`, `setCounterpartyCategory`) · diagnostics (`listSources`).
 
 One line each, describing **what it answers in domain terms** — no parameters, no return shapes. The exact surface is published by each tool's own MCP description, which is where a model reads it and where it cannot drift out of sync. The four credit-card tools are on a parallel branch, and §14.3's `operation`-enum question is still open, so a README documenting their signatures would be asserting something this branch has never run.
 

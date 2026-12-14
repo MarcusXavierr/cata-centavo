@@ -2,7 +2,7 @@
 
 Written 2026-07-26, after Phase 1 shipped and after the Phase 0.5 recon invalidated `GET /transactions`. Revised the same day after a staff review; the findings that changed the design are recorded inline rather than as a changelog.
 
-Phase 2 is the core of the product: `getTransactions`, `listTransactions` and `getTransactionDetails`, plus description normalization and the transactions cache. `docs/prd.md` sets the acceptance bar; `docs/adr/0001-stack-and-architecture.md` §14.2 and §12.5 set the engineering constraints, and its 2026-07-26 amendments are what this design is written against rather than the original prose.
+Phase 2 is the core of the product: `summarizeTransactions`, `listTransactions` and `getTransactionDetails`, plus description normalization and the transactions cache. `docs/prd.md` sets the acceptance bar; `docs/adr/0001-stack-and-architecture.md` §14.2 and §12.5 set the engineering constraints, and its 2026-07-26 amendments are what this design is written against rather than the original prose.
 
 The PRD's acceptance for this phase: *"quanto gastei em junho?" returns a total computed over every page of every account, and asking for detail is a separate, bounded step that cannot flood the context.*
 
@@ -11,7 +11,7 @@ The PRD's acceptance for this phase: *"quanto gastei em junho?" returns a total 
 | Decision | Resolution |
 |---|---|
 | PRD #1 Cache freshness by range | The cache is not range-scoped. See "Cache architecture" |
-| PRD #4 What `getTransactions` groups by | Category, single dimension, no `groupBy` parameter |
+| PRD #4 What `summarizeTransactions` groups by | Category, single dimension, no `groupBy` parameter |
 | PRD #6 Test fixtures without real statements | Hand-authored synthetic fixtures, no scrubbed captures |
 | ADR §12.12 #3 Does `descriptionRaw` feed normalization | No. Normalization reads Pluggy's `description` |
 | Sign convention | Normalized at read time, money out is negative on every account type |
@@ -136,7 +136,7 @@ Baking the timezone into `localDate` at insert makes range queries indexable. Ch
 
 ### Why `accountType`, `document` and `mcc` are columns
 
-`accountType` / `accountSubtype` are denormalized onto the row because `getTransactions` declares `accountType` and `accountSubtype` filters, and a filter with nothing to filter against is exactly PRD bar #3's scar — *"a declared filter that was parsed, validated and then never read"*. The account is already in hand for the sign flip, so the copy is free.
+`accountType` / `accountSubtype` are denormalized onto the row because `summarizeTransactions` declares `accountType` and `accountSubtype` filters, and a filter with nothing to filter against is exactly PRD bar #3's scar — *"a declared filter that was parsed, validated and then never read"*. The account is already in hand for the sign flip, so the copy is free.
 
 `document` (digits only, `NULL` when absent, per ADR §12.2) and `mcc` are extracted now rather than left inside the `paymentData` / `creditCardMetadata` blobs. Phase 3's `COALESCE` chain joins on both, and reaching them through `json_extract` over every row would make that query a rewrite instead of an addition. We are already parsing the payload.
 
@@ -184,7 +184,7 @@ Three constraints from ADR §12.4's amendment:
 
 Money crosses the MCP boundary as a decimal string via the existing `mcp/format.ts` `toDecimal`, matching Phase 1.
 
-### `getTransactions({ startDate, endDate, categories?, minAmountCents?, maxAmountCents?, accountType?, accountSubtype? })`
+### `summarizeTransactions({ startDate, endDate, categories?, minAmountCents?, maxAmountCents?, accountType?, accountSubtype? })`
 
 Groups by rolled-up category — a single dimension, no `groupBy` parameter.
 
@@ -224,7 +224,7 @@ Hard cap `limit <= 100`, per ADR §14.2. Returns rows with `id`, `date`, `descri
 
 **The cursor carries a fingerprint of the filters, and a mismatch is refused.** A page 2 arriving with a different `startDate` or `categories` makes the keyset meaningless and the result silently wrong.
 
-`listTransactions` triggers the same freshness check and walk as `getTransactions`; it would otherwise serve a cold cache. A re-walk landing between page 1 and page 2 can shift rows — the cursor is a keyset, so the page boundary stays coherent, but rows may appear or vanish. Documented in the tool description rather than defended against.
+`listTransactions` triggers the same freshness check and walk as `summarizeTransactions`; it would otherwise serve a cold cache. A re-walk landing between page 1 and page 2 can shift rows — the cursor is a keyset, so the page boundary stays coherent, but rows may appear or vanish. Documented in the tool description rather than defended against.
 
 **A request above the cap is refused, not clamped.** Silently returning 100 rows to a caller who asked for 500 hands back a page they believe is complete.
 
@@ -242,13 +242,13 @@ Following Phase 1's precedent: aggregates refuse a partial total, listings degra
 
 | Failure | Response |
 |---|---|
-| Connection unavailable, `getTransactions` | `isError` content naming it. **No total**, even if that connection's rows are warm in the cache — a total over a cache we cannot confirm is current is a partial total wearing a full one's face |
+| Connection unavailable, `summarizeTransactions` | `isError` content naming it. **No total**, even if that connection's rows are warm in the cache — a total over a cache we cannot confirm is current is a partial total wearing a full one's face |
 | Connection unavailable, `listTransactions` | Rows from available accounts, plus an explicit notice of what is missing |
 | Unknown id, `getTransactionDetails` | `isError` content listing which ids were not found |
 | Cursor stops advancing, or hop cap reached | `isError` content naming the account |
 | `/v2/transactions` reached with a non-`BANK`/`CREDIT` account | Response-shape error |
 | Mixed **account** currencies in one aggregate | `isError` content listing them, same as `getBalance` |
-| `GET /categories` unreachable | `isError` content, for both `getTransactions` and `listTransactions` — both return categories, and grouping without the roll-up under-counts parents |
+| `GET /categories` unreachable | `isError` content, for both `summarizeTransactions` and `listTransactions` — both return categories, and grouping without the roll-up under-counts parents |
 | Cursor filter fingerprint mismatch | `isError` content asking for the filters to be re-sent |
 | `limit` above 100, or more than 20 ids | `isError` content naming the cap |
 | Sub-cent amount | `warn` log, value rounded by `toCents`. Not a refusal |
@@ -319,7 +319,7 @@ src/pluggy/mapper.ts          + toTransaction
 src/storage/transactions.ts   the typed relational cache
 src/mcp/cursor.ts             keyset encode/decode with a filter fingerprint
 src/mcp/tools/result.ts       textResult and finishToolError, shared
-src/mcp/tools/transactions.ts getTransactions and listTransactions
+src/mcp/tools/transactions.ts summarizeTransactions and listTransactions
 src/mcp/tools/transaction-details.ts
 ```
 
@@ -495,7 +495,7 @@ Phase 2 reads **Pluggy's own enrichment category**, which the recon found popula
 
 CLAUDE.md calls a change to one of these that does not reach the other a bug in the pair.
 
-- **ADR §14.2** — `getTransactions` and `listTransactions` still describe `GET /transactions` in their prose; the amendment covers pagination but not the tool signatures. `minAmountCents` / `maxAmountCents` and the transfer exclusions are new.
+- **ADR §14.2** — `summarizeTransactions` and `listTransactions` still describe `GET /transactions` in their prose; the amendment covers pagination but not the tool signatures. `minAmountCents` / `maxAmountCents` and the transfer exclusions are new.
 - **ADR §14.7** — the tool inventory's effort estimates predate this design.
 - **ADR §12.12** — point 3 (`descriptionRaw` feeding normalization) is closed here.
 - **`docs/prd.md`** — open decisions #4 and #6 are closed; #1 was already moved here.
@@ -505,6 +505,6 @@ CLAUDE.md calls a change to one of these that does not reach the other a bug in 
 1. **Does a transaction id survive a re-sync?** PRD Phase 0.5 still lists it. The convergent write makes Phase 2 correct either way, and the `deleted` count in the walk log is the evidence that would close it. Closing it affirmatively would unlock incremental walks.
 2. **The `getTransactionDetails` cap of 20** is a judgement call, not a derived number.
 3. **The 500-hop cap** is likewise chosen rather than measured. It is a bug detector, not a capacity limit.
-4. **Cold-start cost against the rate limit.** The first `getTransactions` over a cold cache walks every account's full history, and PRD Phase 0.5 still lists whether the general rate limit is per minute or per hour as unanswered. This is the first operation in the project large enough to find out.
+4. **Cold-start cost against the rate limit.** The first `summarizeTransactions` over a cold cache walks every account's full history, and PRD Phase 0.5 still lists whether the general rate limit is per minute or per hour as unanswered. This is the first operation in the project large enough to find out.
 5. **`amountInAccountCurrency` on a non-BRL account** is unmeasurable in this wallet.
 6. **What happens to cached rows when a connection leaves configuration.** Out of scope here; they simply stop being read.
