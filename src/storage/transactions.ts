@@ -6,6 +6,7 @@ import type { CategoryFilterValue, Clock, Logger, TransactionFilter, Transaction
 import type { DerivedTransaction, Transaction } from "../core/transaction.ts";
 import { DERIVED_CATEGORY, DERIVED_COLUMNS } from "./category-sql.ts";
 import { harvest } from "./harvest.ts";
+import { ownerWriter } from "./owners.ts";
 import { rowToDerived, transactionValues } from "./transaction-row.ts";
 
 const TRANSACTION_COLUMNS = [
@@ -73,6 +74,7 @@ export function createTransactionStore(db: DatabaseSync, log: Logger, clock: Clo
     byIds: (ids) => findByIds(db, ids),
     cardRows: (accountId) => findCardRows(db, accountId),
     dataThrough: (accountIds, today) => readDataThrough(db, accountIds, today),
+    rememberOwner: ownerWriter(db, clock),
   };
 }
 

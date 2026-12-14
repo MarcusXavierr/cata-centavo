@@ -4,6 +4,7 @@ import type { Account } from "../core/account.ts";
 import type { Bill } from "../core/bill.ts";
 import type { Bank, Connection, Consent } from "../core/contracts.ts";
 import { failureFor, parse, readJson, ResponseShapeError } from "./errors.ts";
+import { IDENTITY, toOwnerIdentity } from "./identity.ts";
 import { toAccount, toBill, toConnection, toConsent, toInvestment, toTransaction } from "./mapper.ts";
 import { toLoan } from "./loan-mapper.ts";
 import { LOAN_PAGE } from "./loan-wire.ts";
@@ -205,6 +206,11 @@ export function createPluggyClient(options: PluggyClientOptions): Bank {
         return null;
       }
       return toConsent(first);
+    },
+
+    getIdentity: async (connectionId) => {
+      const identity = await get(`/identity?itemId=${encodeURIComponent(connectionId)}`, IDENTITY, `identity ${connectionId}`);
+      return toOwnerIdentity(identity);
     },
   };
 }

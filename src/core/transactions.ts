@@ -1,6 +1,7 @@
 import { collectAccounts, type UnavailableConnection } from "./accounts.ts";
 import type { Account } from "./account.ts";
 import type { Bank, BankFailure, Clock, Logger, TransactionFilter, TransactionStore } from "./contracts.ts";
+import { ownerLookup, type OwnerOf } from "./owner.ts";
 import type { DerivedTransaction } from "./transaction.ts";
 
 /** The reader's infrastructure dependencies, supplied by the composition root. */
@@ -33,7 +34,8 @@ export function createTransactionReader(options: TransactionReaderOptions): Tran
   return {
     load: async (connectionIds) => {
       const collected = await collectAccounts(options.bank, connectionIds, options.toFailure, options.clock);
-      await Promise.all(collected.accounts.map((account) => walkIfStale(options, inFlight, account)));
+      const ownerOf = ownerLookup(options.bank, options.log);
+      await Promise.all(collected.accounts.map((account) => walkIfStale(options, inFlight, account, ownerOf)));
       return collected;
     },
     query: (filter) => options.store.query(filter),
@@ -47,6 +49,7 @@ function walkIfStale(
   options: TransactionReaderOptions,
   inFlight: Map<string, Promise<void>>,
   account: Account,
+  ownerOf: OwnerOf,
 ): Promise<void> {
   const existing = inFlight.get(account.id);
   if (existing !== undefined) {
@@ -56,7 +59,7 @@ function walkIfStale(
     return Promise.resolve();
   }
 
-  const walk = performWalk(options, account).finally(() => inFlight.delete(account.id));
+  const walk = performWalk(options, account, ownerOf).finally(() => inFlight.delete(account.id));
   inFlight.set(account.id, walk);
   return walk;
 }
@@ -69,8 +72,15 @@ function needsWalk(store: TransactionStore, account: Account): boolean {
   return store.syncedLastUpdatedAt(account.id) !== current;
 }
 
-async function performWalk(options: TransactionReaderOptions, account: Account): Promise<void> {
-  const rows = await options.bank.getTransactions(account);
+/**
+ * The owner's CPF is stored before the rows, so the same walk's harvest
+ * already derives with it.
+ */
+async function performWalk(options: TransactionReaderOptions, account: Account, ownerOf: OwnerOf): Promise<void> {
+  const [rows, owner] = await Promise.all([options.bank.getTransactions(account), ownerOf(account.connectionId)]);
+  if (owner !== null) {
+    options.store.rememberOwner(account.connectionId, owner);
+  }
   const deleted = options.store.replaceAccount(account.id, account.connectionId, rows, freshnessStamp(account));
   options.log.info(
     { accountId: account.id, connectionId: account.connectionId, rows: rows.length, deleted },

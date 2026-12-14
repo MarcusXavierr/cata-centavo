@@ -54,6 +54,7 @@ function recordingStore(rows: readonly ReturnType<typeof tx>[] = []): StoreFixtu
     byIds: () => [],
     cardRows: () => [],
     dataThrough: (accountIds) => new Map(accountIds.map((accountId) => [connectionFor(accountId), "2026-06-30"])),
+    rememberOwner: () => undefined,
   };
   return { store, filters };
 }
@@ -810,5 +811,11 @@ describe("spending tool descriptions point at stale connections", () => {
 
   it("getBillSummary says posted is missing the recent days", () => {
     assert.match(GET_BILL_SUMMARY_DESCRIPTION, /`posted` is missing the recent days/);
+  });
+});
+
+describe("listTransactions explains the identity provenance", () => {
+  it("says identity means the counterparty is the user's own CPF", () => {
+    assert.match(LIST_TRANSACTIONS_DESCRIPTION, /`identity` means the counterparty is the user's own CPF, so it is a transfer between their own accounts/);
   });
 });

@@ -12,7 +12,8 @@ import type { CategoryWriter } from "../../src/core/contracts.ts";
 
 export type FakeSourceOptions = Pick<
   FakeBankOptions,
-  "accounts" | "connections" | "unreachable" | "transactions" | "bills" | "investments" | "loans" | "consents" | "unreachableConsent"
+  | "accounts" | "connections" | "unreachable" | "transactions" | "bills" | "investments" | "loans" | "consents"
+  | "unreachableConsent" | "identities" | "unreachableIdentity"
 >;
 export type FakeSource = Extract<Source, { readonly ok: true }> & {
   readonly bank: FakeBank;
@@ -66,7 +67,16 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     loanFields = { loans: options.loans };
   }
 
+  let identityFields: Pick<FakeBankOptions, "identities" | "unreachableIdentity"> = {};
+  if (options.identities !== undefined) {
+    identityFields = { identities: options.identities };
+  }
+  if (options.unreachableIdentity !== undefined) {
+    identityFields = { ...identityFields, unreachableIdentity: options.unreachableIdentity };
+  }
+
   const bank = fakeBank({
+    ...identityFields,
     connections,
     accounts,
     ...unreachableField,

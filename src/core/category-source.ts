@@ -6,17 +6,26 @@ import type { CategoryId } from "./category.ts";
  * `resolveCategory` walks it, so the order and the reported provenance cannot
  * drift apart (design, "The derivation query").
  */
-export const BRANCHES = ["override", "counterparty", "pluggy", "snapshot", "learned", "mcc"] as const;
+export const BRANCHES = ["override", "counterparty", "identity", "pluggy", "snapshot", "learned", "mcc"] as const;
+
+/**
+ * What the identity branch resolves to: Same person transfer. A row whose
+ * counterparty is the user's own CPF moves money between their own accounts,
+ * and `core/self-transfer.ts` already keeps this category out of `spent` and
+ * `received` (ADR-0008).
+ */
+export const IDENTITY_CATEGORY = "04000000";
 
 export type Branch = (typeof BRANCHES)[number];
 
 /** What the user is told about where a category came from. */
-export type CategorySource = "override" | "counterparty" | "pluggy" | "learned" | "mcc";
+export type CategorySource = "override" | "counterparty" | "identity" | "pluggy" | "learned" | "mcc";
 
 /** A harvested Pluggy answer is still a Pluggy answer. */
 const REPORTED: Readonly<Record<Branch, CategorySource>> = {
   override: "override",
   counterparty: "counterparty",
+  identity: "identity",
   pluggy: "pluggy",
   snapshot: "pluggy",
   learned: "learned",

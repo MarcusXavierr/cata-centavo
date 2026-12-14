@@ -57,25 +57,37 @@ function originalDetails(wire: WireTransaction, sign: 1 | -1): OriginalDetails {
   return { originalAmountCents: sign * toCents(wire.amount), originalCurrency: wire.currencyCode ?? null };
 }
 
-function paymentDetails(wire: WireTransaction): PaymentDetails {
+/**
+ * The counterparty is the other side of the payment: who paid us on a credit,
+ * whom we paid on a debit. The receiver of a credit is the account owner, so
+ * reading it there would file every income under the user's own CPF.
+ */
+function paymentDetails(wire: WireTransaction, amountCents: number): PaymentDetails {
   if (wire.paymentData === null || wire.paymentData === undefined) {
     return { document: null, counterpartyName: null, paymentMethod: null };
   }
 
-  const receiver = receiverDetails(wire.paymentData.receiver);
-  return { ...receiver, paymentMethod: wire.paymentData.paymentMethod ?? null };
+  const { payer, receiver, paymentMethod } = wire.paymentData;
+  return { ...partyDetails(counterpartyOf(amountCents, payer, receiver)), paymentMethod: paymentMethod ?? null };
 }
 
-type Receiver = NonNullable<NonNullable<WireTransaction["paymentData"]>["receiver"]>;
+function counterpartyOf(amountCents: number, payer: Party | null | undefined, receiver: Party | null | undefined): Party | null | undefined {
+  if (amountCents > 0) {
+    return payer;
+  }
+  return receiver;
+}
 
-function receiverDetails(receiver: Receiver | null | undefined): Pick<PaymentDetails, "document" | "counterpartyName"> {
-  if (receiver === null || receiver === undefined) {
+type Party = NonNullable<NonNullable<WireTransaction["paymentData"]>["receiver"]>;
+
+function partyDetails(party: Party | null | undefined): Pick<PaymentDetails, "document" | "counterpartyName"> {
+  if (party === null || party === undefined) {
     return { document: null, counterpartyName: null };
   }
 
   return {
-    document: toDigits(receiver.documentNumber?.value),
-    counterpartyName: receiver.name ?? null,
+    document: toDigits(party.documentNumber?.value),
+    counterpartyName: party.name ?? null,
   };
 }
 
@@ -134,8 +146,9 @@ function numberOrNull(value: number | undefined): number | null {
 /** One Pluggy transaction, in our vocabulary, with the sign normalized. */
 export function toTransaction(wire: WireTransaction, account: Account): Transaction {
   const sign = signFor(account.type);
+  const amountCents = sign * toCents(wire.amountInAccountCurrency ?? wire.amount);
   const original = originalDetails(wire, sign);
-  const payment = paymentDetails(wire);
+  const payment = paymentDetails(wire, amountCents);
   const card = cardDetails(wire);
 
   return {
@@ -149,7 +162,7 @@ export function toTransaction(wire: WireTransaction, account: Account): Transact
     accountSubtype: account.subtype,
     occurredAt: wire.date,
     localDate: localDayOrThrow(wire.date),
-    amountCents: sign * toCents(wire.amountInAccountCurrency ?? wire.amount),
+    amountCents,
     currency: account.currency,
     description: wire.description,
     descriptionNorm: normalizeDescription(wire.description),

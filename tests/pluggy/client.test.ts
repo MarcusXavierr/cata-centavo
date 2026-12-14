@@ -17,6 +17,7 @@ import { fakeFetch, fakeJwt, json, type FakeFetch, type Handler } from "../fakes
 import { fixedClock, type FixedClock } from "../fakes/fixed-clock.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
 import { ACTIVE_LOAN, loanRow, loansPage } from "../fakes/pluggy-loans.ts";
+import { identityBody } from "../fakes/pluggy-identity.ts";
 
 const NOW = new Date("2026-07-25T12:00:00.000Z");
 const ID = "aaaaaaaa-1111-2222-3333-444444444444";
@@ -1578,5 +1579,97 @@ describe("createPluggyClient", () => {
     });
 
     assert.equal((await client.getConnection(ID)).failedLogins, null);
+  });
+});
+
+describe("the transaction walk picks the counterparty by sign", () => {
+  const BANK_ACCOUNT: Account = { ...TRANSACTION_ACCOUNT, id: "acc-bank", name: "Checking", type: "BANK", subtype: "CHECKING_ACCOUNT" };
+  const OWNER = { name: "Dono Da Conta", documentNumber: { value: "123.456.789-09", type: "CPF" } };
+  const FULANO = { name: "Fulano", documentNumber: { value: "987.654.321-00", type: "CPF" } };
+
+  function pixRow(id: string, amount: number, paymentData: Record<string, unknown>): unknown {
+    return { ...(transactionBody(id, BANK_ACCOUNT.id) as Record<string, unknown>), amount, paymentData: { paymentMethod: "PIX", ...paymentData } };
+  }
+
+  async function walk(rows: readonly unknown[]) {
+    const { client } = harness((request) => {
+      if (isAuth(request)) {
+        return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+      }
+      return json({ results: rows, next: null });
+    });
+    return client.getTransactions(BANK_ACCOUNT);
+  }
+
+  it("reads the payer on a credit, not the receiver who is the account owner", async () => {
+    const [credit] = await walk([pixRow("credit", 50, { payer: FULANO, receiver: OWNER })]);
+
+    assert.equal(credit?.amountCents, 5_000);
+    assert.equal(credit?.document, "98765432100");
+    assert.equal(credit?.counterpartyName, "Fulano");
+  });
+
+  it("reads the receiver on a debit", async () => {
+    const [debit] = await walk([pixRow("debit", -50, { payer: OWNER, receiver: FULANO })]);
+
+    assert.equal(debit?.document, "98765432100");
+    assert.equal(debit?.counterpartyName, "Fulano");
+  });
+
+  it("leaves a credit whose payer key is absent without a counterparty", async () => {
+    const [credit] = await walk([pixRow("credit", 50, { receiver: OWNER })]);
+
+    assert.equal(credit?.document, null);
+    assert.equal(credit?.counterpartyName, null);
+  });
+
+  it("keeps the receiver on a zero-amount row, which is no credit", async () => {
+    const [row] = await walk([pixRow("zero", 0, { payer: OWNER, receiver: FULANO })]);
+
+    assert.equal(row?.document, "98765432100");
+  });
+
+  it("keeps the counterparty's name when its document is missing", async () => {
+    const [debit] = await walk([pixRow("debit", -50, { receiver: { name: "Fulano", documentNumber: null } })]);
+
+    assert.equal(debit?.document, null);
+    assert.equal(debit?.counterpartyName, "Fulano");
+  });
+
+  it("leaves a credit with no payer without a counterparty, even when the receiver is known", async () => {
+    const [credit] = await walk([pixRow("credit", 50, { payer: null, receiver: OWNER })]);
+
+    assert.equal(credit?.document, null);
+    assert.equal(credit?.counterpartyName, null);
+    assert.equal(credit?.paymentMethod, "PIX");
+  });
+});
+
+describe("getIdentity", () => {
+  it("asks for one connection's identity and returns only the owner's document, as digits", async () => {
+    const { client, fetch } = harness((request) => {
+      if (isAuth(request)) {
+        return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+      }
+      return json(identityBody());
+    });
+
+    const identity = await client.getIdentity(ID);
+
+    assert.deepEqual(identity, { document: "12345678909", documentType: "CPF" });
+    const url = new URL(fetch.requests.filter((request) => !isAuth(request))[0]?.url ?? "");
+    assert.equal(url.pathname, "/identity");
+    assert.equal(url.searchParams.get("itemId"), ID);
+  });
+
+  it("rejects when Pluggy has no identity for the connection", async () => {
+    const { client } = harness((request) => {
+      if (isAuth(request)) {
+        return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+      }
+      return json({ message: "not found" }, 404);
+    });
+
+    await assert.rejects(() => client.getIdentity(ID), NotFoundError);
   });
 });

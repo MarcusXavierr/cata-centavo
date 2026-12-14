@@ -25,6 +25,10 @@ function seedMccCategories(): string {
  * `core/description.ts` leaves every cached row carrying the old value. The
  * rebuild policy is the re-derive pass, and this number is what triggers it.
  *
+ * **Bump `to` when the mapper changes what an existing column means.** A cached
+ * row keeps the old meaning until it is refetched, and only a rebuild refetches
+ * an account whose `lastUpdatedAt` has not moved.
+ *
  * Under `rebuild`, `apply` replays every entry from 0 against a dropped file,
  * so a future `{to: 2}` is an additional statement rather than an `ALTER` — a
  * `CREATE TABLE transactions` in both entries would fail on the second.
@@ -88,6 +92,12 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE transactions ADD COLUMN bill_forecast_date TEXT;
     `,
   },
+  {
+    to: 4,
+    up: `
+      -- document changed meaning for credits (payer, not receiver): rebuild
+    `,
+  },
 ];
 
 /** Never dropped: overrides, rules and closing days live here (§10). */
@@ -126,6 +136,16 @@ export const DATA_MIGRATIONS: readonly Migration[] = [
         day INTEGER NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    to: 3,
+    up: `
+      CREATE TABLE owner_documents (
+        connection_id TEXT PRIMARY KEY,
+        document TEXT NOT NULL,
+        harvested_at TEXT NOT NULL
       );
     `,
   },

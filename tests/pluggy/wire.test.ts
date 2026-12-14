@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { ACTIVE_LOAN, loanRow, OVERDRAFT, SETTLED_LOAN } from "../fakes/pluggy-loans.ts";
+import { IDENTITY_SECRETS, identityBody } from "../fakes/pluggy-identity.ts";
+import { IDENTITY, toOwnerIdentity } from "../../src/pluggy/identity.ts";
 import { LOAN_PAGE } from "../../src/pluggy/loan-wire.ts";
 import { CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
 
@@ -55,6 +57,45 @@ test("PIX receiver documentNumber may be null on live Pluggy rows", () => {
     }],
     next: null,
   }));
+});
+
+test("a credit's payer parses next to its receiver", () => {
+  const page = TRANSACTION_PAGE.parse({
+    results: [{
+      id: "transaction-1",
+      accountId: "account-1",
+      date: "2026-06-20T03:00:00.000Z",
+      description: "Pix recebido",
+      amount: 10,
+      paymentData: {
+        payer: { name: "FULANO", documentNumber: { value: "987.654.321-00", type: "CPF" } },
+        receiver: null,
+      },
+    }],
+    next: null,
+  });
+
+  assert.equal(page.results[0]?.paymentData?.payer?.documentNumber?.value, "987.654.321-00");
+});
+
+test("the identity schema keeps the document and its type and drops every other field", () => {
+  const parsed = IDENTITY.parse(identityBody());
+
+  assert.deepEqual(parsed, { document: "123.456.789-09", documentType: "CPF" });
+  const serialized = JSON.stringify(parsed);
+  for (const secret of Object.values(IDENTITY_SECRETS)) {
+    assert.equal(serialized.includes(secret), false, secret);
+  }
+});
+
+test("the identity schema accepts a missing document", () => {
+  assert.equal(IDENTITY.parse(identityBody({ document: null })).document, null);
+});
+
+test("an owner identity carries the document as digits", () => {
+  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody())), { document: "12345678909", documentType: "CPF" });
+  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody({ document: null, documentType: null }))), { document: null, documentType: null });
+  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody({ document: "--", documentType: "CPF" }))), { document: null, documentType: "CPF" });
 });
 
 test("the consent page parses a real-shaped body", () => {
