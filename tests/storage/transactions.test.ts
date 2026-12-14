@@ -9,7 +9,7 @@ import { createTransactionStore } from "../../src/storage/transactions.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
 import { tx } from "../fakes/transaction-builder.ts";
 
-/** Seven rows chosen so each filter selects a disjoint, named subset. */
+/** Ten rows chosen so each filter selects a disjoint, named subset. */
 const SEED = [
   tx({ id: "jun-1", accountId: "acc-bank", localDate: "2026-06-01", amountCents: -1_000, categoryId: "05020000" }),
   tx({ id: "jun-30", accountId: "acc-bank", localDate: "2026-06-30", amountCents: -2_000, categoryId: "05020000" }),
@@ -18,6 +18,9 @@ const SEED = [
   tx({ id: "food", accountId: "acc-bank", localDate: "2026-05-10", amountCents: -6_000, categoryId: "11000000" }),
   tx({ id: "income", accountId: "acc-bank", localDate: "2026-05-11", amountCents: 9_000, categoryId: "01000000" }),
   tx({ id: "card", accountId: "acc-card", localDate: "2026-05-12", amountCents: -8_000, categoryId: "09000000", accountType: "CREDIT", accountSubtype: "CREDIT_CARD" }),
+  tx({ id: "ifood", accountId: "acc-bank", localDate: "2026-04-01", amountCents: -500, categoryId: "11000000", descriptionNorm: "IFOOD *RESTAURANTE" }),
+  tx({ id: "pix-doc", accountId: "acc-bank", localDate: "2026-04-02", amountCents: -700, categoryId: "05020000", descriptionNorm: "PIX ENVIADO", document: "12345678000190" }),
+  tx({ id: "digits-in-text", accountId: "acc-bank", localDate: "2026-04-03", amountCents: -900, categoryId: "05020000", descriptionNorm: "BOLETO 12345678000190" }),
 ];
 
 const WIDE_FILTER: TransactionFilter = { accountIds: ["acc-bank", "acc-card"], from: "2000-01-01", to: "2100-01-01" };
@@ -149,14 +152,17 @@ describe("syncedLastUpdatedAt", () => {
 describe("query", () => {
   const QUERY_CASES: readonly { readonly name: string; readonly filter: Partial<TransactionFilter>; readonly ids: readonly string[] }[] = [
     { name: "bounds the range inclusively at both ends", filter: { from: "2026-06-01", to: "2026-06-30" }, ids: ["jun-30", "jun-1"] },
-    { name: "filters by several categories", filter: { categories: ["11000000", "01000000"] }, ids: ["income", "food"] },
+    { name: "filters by several categories", filter: { categories: ["11000000", "01000000"] }, ids: ["income", "food", "ifood"] },
 
-    { name: "filters by minimum signed amount", filter: { minAmountCents: -5_000 }, ids: ["jul", "jun-30", "jun-1", "may", "income"] },
+    { name: "filters by minimum signed amount", filter: { minAmountCents: -5_000 }, ids: ["jul", "jun-30", "jun-1", "may", "income", "digits-in-text", "pix-doc", "ifood"] },
     { name: "filters by maximum signed amount", filter: { maxAmountCents: -5_000 }, ids: ["card", "food"] },
     { name: "filters by account type", filter: { accountType: "CREDIT" }, ids: ["card"] },
     { name: "filters by account subtype", filter: { accountSubtype: "CREDIT_CARD" }, ids: ["card"] },
     { name: "filters by account id", filter: { accountIds: ["acc-card"] }, ids: ["card"] },
     { name: "combines filters with AND", filter: { accountType: "CREDIT", categories: ["11000000"] }, ids: [] },
+    { name: "filters by normalized description substring", filter: { search: { kind: "text", term: "IFOOD" } }, ids: ["ifood"] },
+    { name: "a document search ignores a description containing the same digits", filter: { search: { kind: "document", document: "12345678000190" } }, ids: ["pix-doc"] },
+    { name: "a text search reaches digits inside a description", filter: { search: { kind: "text", term: "12345678000190" } }, ids: ["digits-in-text"] },
   ];
 
   for (const { name, filter, ids } of QUERY_CASES) {

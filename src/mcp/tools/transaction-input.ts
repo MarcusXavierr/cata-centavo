@@ -3,11 +3,17 @@ import { z } from "zod";
 import type { Account } from "../../core/account.ts";
 import { isCategoryFilterValue } from "../../core/category.ts";
 import type { TransactionFilter } from "../../core/contracts.ts";
+import { parseSearch } from "../../core/transaction-search.ts";
 
 const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be YYYY-MM-DD");
 const categoryInput = z.string().refine(isCategoryFilterValue, 'must be a known category id, or "none" for uncategorized');
+const searchInput = z.string().refine(
+  (value) => parseSearch(value) !== null,
+  "must contain a word or a CPF/CNPJ once accents, case and legal suffixes like LTDA are set aside",
+);
 
-export const listTransactionsInput = z.object({
+/** The filters both transaction tools accept, declared once so neither can forget one. */
+export const transactionFilterFields = z.object({
   startDate: dateInput,
   endDate: dateInput,
   categories: z.array(categoryInput).optional(),
@@ -15,6 +21,12 @@ export const listTransactionsInput = z.object({
   maxAmountCents: z.number().int().optional(),
   accountType: z.enum(["BANK", "CREDIT", "INVESTMENT", "LOAN"]).optional(),
   accountSubtype: z.string().min(1).optional(),
+  search: searchInput.optional(),
+});
+
+export type TransactionFilterInput = z.infer<typeof transactionFilterFields>;
+
+export const listTransactionsInput = transactionFilterFields.extend({
   limit: z.number().int().min(1).max(100),
   cursor: z.string().optional(),
 }).superRefine(validateRange);
@@ -35,10 +47,7 @@ export function validationMessage(error: z.ZodError): string {
   return `Invalid transaction filters: ${issue.path.join(".") || "input"} ${issue.message}.`;
 }
 
-export function toTransactionFilter(
-  input: Pick<ListTransactionsInput, "startDate" | "endDate" | "categories" | "minAmountCents" | "maxAmountCents" | "accountType" | "accountSubtype">,
-  accounts: readonly Account[],
-): TransactionFilter {
+export function toTransactionFilter(input: TransactionFilterInput, accounts: readonly Account[]): TransactionFilter {
   let filter: TransactionFilter = {
     accountIds: accounts.map((account) => account.id),
     from: input.startDate,
@@ -53,11 +62,25 @@ export function toTransactionFilter(
   if (input.maxAmountCents !== undefined) {
     filter = { ...filter, maxAmountCents: input.maxAmountCents };
   }
+  return withSearch(withAccountFilters(filter, input), input.search);
+}
+
+function withAccountFilters(filter: TransactionFilter, input: TransactionFilterInput): TransactionFilter {
+  let result = filter;
   if (input.accountType !== undefined) {
-    filter = { ...filter, accountType: input.accountType };
+    result = { ...result, accountType: input.accountType };
   }
   if (input.accountSubtype !== undefined) {
-    filter = { ...filter, accountSubtype: input.accountSubtype };
+    result = { ...result, accountSubtype: input.accountSubtype };
   }
-  return filter;
+  return result;
+}
+
+/** The boundary refused any term `parseSearch` cannot read, so a `null` here means no search was given. */
+function withSearch(filter: TransactionFilter, raw: string | undefined): TransactionFilter {
+  const search = parseSearch(raw ?? "");
+  if (search === null) {
+    return filter;
+  }
+  return { ...filter, search };
 }

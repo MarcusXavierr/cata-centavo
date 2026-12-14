@@ -304,3 +304,308 @@ function storeWith(count: number): readonly ReturnType<typeof tx>[] {
 function idsOf(payload: { readonly transactions: readonly { readonly id: string }[] }): readonly string[] {
   return payload.transactions.map(({ id }) => id);
 }
+
+type GroupPayload = Record<string, unknown> & {
+  readonly label: string;
+  readonly spent: string;
+  readonly received: string;
+  readonly total: string;
+  readonly count: number;
+  readonly sampleIds: readonly string[];
+};
+
+type GetPayload = {
+  readonly spent: string;
+  readonly received: string;
+  readonly groupBy: string;
+  readonly groups: readonly GroupPayload[];
+  readonly upcoming?: { readonly total: string; readonly count: number };
+  readonly accountsCovered: number;
+  readonly dataThrough: readonly unknown[];
+};
+
+/** Decimal string to integer cents, so sums in the tests never pass through a float. */
+function centsOf(decimal: string): number {
+  const negative = decimal.startsWith("-");
+  const [whole = "0", fraction = "0"] = decimal.replace("-", "").split(".");
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (negative) {
+    return -cents;
+  }
+  return cents;
+}
+
+function sumOf(groups: readonly GroupPayload[], field: "spent" | "received"): number {
+  return groups.reduce((sum, group) => sum + centsOf(group[field]), 0);
+}
+
+async function getPayload(deps: ToolDeps, input: Record<string, unknown>): Promise<GetPayload> {
+  const result = await handleGetTransactions(deps, input);
+  assert.notEqual(result.isError, true, textOf(result));
+  return JSON.parse(textOf(result)) as GetPayload;
+}
+
+describe("search on both transaction tools (AT2)", () => {
+  const TOOLS = [
+    { name: "getTransactions", call: (deps: ToolDeps, input: Record<string, unknown>) => handleGetTransactions(deps, input) },
+    { name: "listTransactions", call: (deps: ToolDeps, input: Record<string, unknown>) => handleListTransactions(deps, { ...input, limit: 10 }) },
+  ] as const;
+
+  const PARSED_CASES: readonly { readonly search: string; readonly expected: TransactionFilter["search"] }[] = [
+    { search: "ifood", expected: { kind: "text", term: "IFOOD" } },
+    { search: "12.345.678/0001-90", expected: { kind: "document", document: "12345678000190" } },
+  ];
+
+  for (const tool of TOOLS) {
+    for (const { search, expected } of PARSED_CASES) {
+      it(`${tool.name} passes the parsed search ${search} through to the query`, async () => {
+        const deps = depsWith();
+        await tool.call(deps, { ...RANGE, search });
+
+        assert.deepEqual(lastFilterOf(deps)?.search, expected);
+      });
+    }
+
+    for (const search of ["LTDA", "SA", "   "]) {
+      it(`${tool.name} refuses a search that normalizes to nothing: ${JSON.stringify(search)}`, async () => {
+        const deps = depsWith();
+        const result = await tool.call(deps, { ...RANGE, search });
+
+        assert.equal(result.isError, true);
+        assert.match(textOf(result), /search/u);
+        assert.equal(deps.filters.length, 0);
+      });
+    }
+  }
+
+  it("binds a cursor to its search", async () => {
+    const deps = depsWith({ rows: storeWith(3) });
+    const first = JSON.parse(textOf(await handleListTransactions(deps, { ...RANGE, search: "ifood", limit: 1 })));
+    assert.ok(first.cursor);
+
+    const other = await handleListTransactions(deps, { ...RANGE, search: "uber", limit: 1, cursor: first.cursor });
+    assert.equal(other.isError, true);
+    assert.match(textOf(other), /cursor does not match these filters/u);
+
+    const second = JSON.parse(textOf(await handleListTransactions(deps, { ...RANGE, search: "ifood", limit: 1, cursor: first.cursor })));
+    const third = JSON.parse(textOf(await handleListTransactions(deps, { ...RANGE, search: "IFOOD", limit: 1, cursor: second.cursor })));
+    assert.deepEqual([...idsOf(first), ...idsOf(second), ...idsOf(third)], ["t-002", "t-001", "t-000"]);
+  });
+});
+
+describe("getTransactions without groupBy (AT3)", () => {
+  const ROWS = [
+    tx({ id: "purchase", localDate: "2026-06-10", amountCents: -12_345, categoryId: "11010000" }),
+    tx({ id: "refund", localDate: "2026-06-12", amountCents: 2_000, categoryId: "11010000" }),
+    tx({ id: "salary", localDate: "2026-06-05", amountCents: 500_000, categoryId: "01000000" }),
+    tx({ id: "own-transfer", localDate: "2026-06-06", amountCents: -100_000, categoryId: "04000000" }),
+    tx({ id: "bill-payment", localDate: "2026-06-20", amountCents: -80_000, categoryId: "05100000" }),
+    tx({ id: "instalment", localDate: "2026-07-15", amountCents: -9_990, categoryId: "09000000" }),
+    tx({ id: "mystery", localDate: "2026-06-25", amountCents: -4_321, categoryId: null }),
+  ];
+  const INPUT = { startDate: "2026-06-01", endDate: "2026-07-31" };
+
+  /** Captured from `main` at ed3f02e before grouping was generalized. */
+  const BASELINE_GROUPS = [
+    { category: "01000000", label: "Renda", total: "5000.00", count: 1, sampleIds: ["salary"] },
+    { category: "04000000", label: "Transferência mesma titularidade", total: "-1000.00", count: 1, sampleIds: ["own-transfer"] },
+    { category: "05000000", label: "Transferências", total: "-800.00", count: 1, sampleIds: ["bill-payment"] },
+    { category: "11000000", label: "Alimentos e bebidas", total: "-103.45", count: 2, sampleIds: ["purchase", "refund"] },
+    { category: "09000000", label: "Serviços digitais", total: "-99.90", count: 1, sampleIds: ["instalment"] },
+    { label: "Uncategorized", total: "-43.21", count: 1, sampleIds: ["mystery"] },
+  ];
+
+  const EXPECTED_MONEY = [
+    { spent: "0.00", received: "5000.00" },
+    { spent: "0.00", received: "0.00" },
+    { spent: "0.00", received: "0.00" },
+    { spent: "123.45", received: "20.00" },
+    { spent: "0.00", received: "0.00" },
+    { spent: "43.21", received: "0.00" },
+  ];
+
+  it("keeps every existing group field, value and the group order", async () => {
+    const payload = await getPayload(depsWith({ rows: ROWS }), INPUT);
+
+    const existingFields = payload.groups.map((group) => Object.fromEntries(Object.entries(group).filter(([key]) => key !== "spent" && key !== "received")));
+    assert.deepEqual(existingFields, BASELINE_GROUPS);
+  });
+
+  it("adds per-group spent and received that add up to the top-level figures", async () => {
+    const payload = await getPayload(depsWith({ rows: ROWS }), INPUT);
+
+    assert.deepEqual(payload.groups.map(({ spent, received }) => ({ spent, received })), EXPECTED_MONEY);
+    assert.equal(sumOf(payload.groups, "spent"), centsOf(payload.spent));
+    assert.equal(sumOf(payload.groups, "received"), centsOf(payload.received));
+  });
+
+  it("keeps the top-level figures and echoes the default grouping", async () => {
+    const payload = await getPayload(depsWith({ rows: ROWS }), INPUT);
+
+    assert.equal(payload.spent, "166.66");
+    assert.equal(payload.received, "5020.00");
+    assert.deepEqual(payload.upcoming, { total: "-99.90", count: 1 });
+    assert.equal(payload.accountsCovered, 1);
+    assert.deepEqual(payload.dataThrough, [{ connectionId: "conn-1", through: "2026-06-30" }]);
+    assert.equal(payload.groupBy, "category");
+  });
+});
+
+describe("getTransactions groupBy axes (AT4)", () => {
+  const HALF_YEAR = { startDate: "2026-01-01", endDate: "2026-06-30" };
+  const ACCOUNTS = [account("acc-1"), account("acc-2", { institution: "Itaú", name: "Conta Corrente" })];
+  const ACME = "11222333000144";
+  const ROWS = [
+    tx({ id: "jan-acme", localDate: "2026-01-10", amountCents: -10_000, document: ACME, counterpartyName: "ACME ANTIGA", descriptionNorm: "PIX ACME" }),
+    tx({ id: "jan-salary", localDate: "2026-01-05", amountCents: 300_000, categoryId: "01000000", accountId: "acc-2", descriptionNorm: "SALARIO" }),
+    tx({ id: "feb-market", localDate: "2026-02-14", amountCents: -25_000, categoryId: "11010000", descriptionNorm: "MERCADO EXTRA" }),
+    tx({ id: "mar-market", localDate: "2026-03-03", amountCents: -15_000, categoryId: "11010000", descriptionNorm: "MERCADO EXTRA" }),
+    tx({ id: "mar-self", localDate: "2026-03-04", amountCents: -50_000, categoryId: "04000000", accountId: "acc-2", descriptionNorm: "TED MESMA TITULARIDADE" }),
+    tx({ id: "mar-bill", localDate: "2026-03-20", amountCents: -40_000, categoryId: "05100000", descriptionNorm: "PAGAMENTO FATURA" }),
+    tx({ id: "apr-uber", localDate: "2026-04-08", amountCents: -3_000, categoryId: "08000000", accountId: "acc-2", descriptionNorm: "UBER" }),
+    tx({ id: "may-acme", localDate: "2026-05-02", amountCents: -20_000, document: ACME, counterpartyName: "ACME NOVA", descriptionNorm: "PIX ACME" }),
+    tx({ id: "jun-acme", localDate: "2026-06-11", amountCents: 5_000, document: ACME, counterpartyName: null, descriptionNorm: "PIX ACME" }),
+    tx({ id: "jun-uber", localDate: "2026-06-12", amountCents: -2_000, categoryId: "08000000", descriptionNorm: "UBER" }),
+  ];
+  const deps = () => depsWith({ rows: ROWS, accounts: ACCOUNTS });
+
+  for (const groupBy of ["category", "month", "merchant", "counterparty", "account"]) {
+    it(`adds up and echoes the grouping: ${groupBy}`, async () => {
+      const payload = await getPayload(deps(), { ...HALF_YEAR, groupBy });
+
+      assert.equal(payload.groupBy, groupBy);
+      assert.equal(sumOf(payload.groups, "spent"), centsOf(payload.spent));
+      assert.equal(sumOf(payload.groups, "received"), centsOf(payload.received));
+      assert.equal(payload.groups.reduce((sum, group) => sum + group.count, 0), ROWS.length);
+    });
+  }
+
+  it("groups by month chronologically, keeping excluded rows counted but out of spending", async () => {
+    const payload = await getPayload(deps(), { ...HALF_YEAR, groupBy: "month" });
+
+    assert.deepEqual(payload.groups.map((group) => [group["month"], group.label]), [
+      ["2026-01", "2026-01"], ["2026-02", "2026-02"], ["2026-03", "2026-03"],
+      ["2026-04", "2026-04"], ["2026-05", "2026-05"], ["2026-06", "2026-06"],
+    ]);
+    const march = payload.groups[2];
+    assert.equal(march?.count, 3);
+    assert.equal(march?.spent, "150.00");
+    assert.equal(march?.total, "-1050.00");
+  });
+
+  it("groups by counterparty document, labelled with the most recent name", async () => {
+    const payload = await getPayload(deps(), { ...HALF_YEAR, groupBy: "counterparty" });
+    const acme = payload.groups.find((group) => group["counterparty"] === ACME);
+    const none = payload.groups.find((group) => group.label === "Sem contraparte");
+
+    assert.equal(acme?.label, "ACME NOVA");
+    assert.equal(acme?.count, 3);
+    assert.equal(none?.count, ROWS.length - 3);
+    assert.equal(none?.["counterparty"], undefined);
+  });
+
+  it("groups by account, labelled with institution and name", async () => {
+    const payload = await getPayload(deps(), { ...HALF_YEAR, groupBy: "account" });
+
+    assert.deepEqual(payload.groups.map((group) => [group["accountId"], group.label]).sort(), [
+      ["acc-1", "Nubank · Account acc-1"],
+      ["acc-2", "Itaú · Conta Corrente"],
+    ]);
+  });
+
+  it("groups by merchant on the normalized description", async () => {
+    const payload = await getPayload(deps(), { ...HALF_YEAR, groupBy: "merchant" });
+    const market = payload.groups.find((group) => group["merchant"] === "MERCADO EXTRA");
+
+    assert.equal(market?.label, "MERCADO EXTRA");
+    assert.equal(market?.spent, "400.00");
+    assert.equal(payload.groups[0]?.["merchant"], "MERCADO EXTRA");
+  });
+
+  it("refuses an invented grouping at the boundary", async () => {
+    const result = await handleGetTransactions(deps(), { ...HALF_YEAR, groupBy: "day" });
+
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /groupBy/u);
+  });
+});
+
+describe("getTransactions caps merchants and counterparties (AT5)", () => {
+  const YEAR = { startDate: "2026-01-01", endDate: "2026-06-30" };
+
+  /** Nineteen clear leaders, a tie at the cut, then four small merchants. */
+  const SPENDS: readonly { readonly name: string; readonly cents: number }[] = [
+    ...Array.from({ length: 19 }, (_, index) => ({ name: `LEADER ${String(index).padStart(2, "0")}`, cents: 27_000 - index * 1_000 })),
+    { name: "TIE ALPHA", cents: 6_000 },
+    { name: "TIE BRAVO", cents: 6_000 },
+    { name: "SMALL 5", cents: 5_000 },
+    { name: "SMALL 4", cents: 4_000 },
+    { name: "SMALL 3", cents: 3_000 },
+    { name: "SMALL 2", cents: 2_000 },
+  ];
+
+  function rowsFor(spends: typeof SPENDS, keyOf: (name: string) => Partial<ReturnType<typeof tx>>): ReturnType<typeof tx>[] {
+    return spends.flatMap(({ name, cents }, index) => [
+      tx({ id: `${index}-a`, localDate: "2026-03-01", amountCents: -(cents / 2), descriptionNorm: name, ...keyOf(name) }),
+      tx({ id: `${index}-b`, localDate: "2026-03-02", amountCents: -(cents / 4), descriptionNorm: name, ...keyOf(name) }),
+      tx({ id: `${index}-c`, localDate: "2026-03-03", amountCents: -(cents / 4), descriptionNorm: name, ...keyOf(name) }),
+    ]);
+  }
+
+  const INCOME = [
+    tx({ id: "leader-refund", localDate: "2026-03-04", amountCents: 300, descriptionNorm: "LEADER 00" }),
+    tx({ id: "bravo-refund", localDate: "2026-03-04", amountCents: 700, descriptionNorm: "TIE BRAVO" }),
+  ];
+
+  it("returns the top twenty by spending, then one others group that still adds up", async () => {
+    const rows = [...rowsFor(SPENDS, () => ({})), ...INCOME];
+    const payload = await getPayload(depsWith({ rows }), { ...YEAR, groupBy: "merchant" });
+
+    assert.equal(payload.groups.length, 21);
+    assert.deepEqual(payload.groups.slice(0, 20).map((group) => group["merchant"]), SPENDS.slice(0, 20).map(({ name }) => name));
+    const others = payload.groups[20];
+    assert.ok(others);
+    assert.equal(others["others"], true);
+    assert.equal(others.label, "Outros");
+    assert.equal(others["groupCount"], 5);
+    assert.equal(others["merchant"], undefined);
+    assert.equal(others.spent, "200.00");
+    assert.equal(others.received, "7.00");
+    assert.equal(others.total, "-193.00");
+    assert.equal(others.count, 16);
+    const folded = rows.filter((row) => ["TIE BRAVO", "SMALL 5", "SMALL 4", "SMALL 3", "SMALL 2"].includes(row.descriptionNorm));
+    const expectedSample = [...folded]
+      .sort((left, right) => Math.abs(right.amountCents) - Math.abs(left.amountCents) || left.id.localeCompare(right.id))
+      .slice(0, 10)
+      .map((row) => row.id);
+    assert.deepEqual(others.sampleIds, expectedSample);
+    assert.equal(sumOf(payload.groups, "spent"), centsOf(payload.spent));
+    assert.equal(sumOf(payload.groups, "received"), centsOf(payload.received));
+  });
+
+  it("adds no others group when there are exactly twenty merchants", async () => {
+    const payload = await getPayload(depsWith({ rows: rowsFor(SPENDS.slice(0, 20), () => ({})) }), { ...YEAR, groupBy: "merchant" });
+
+    assert.equal(payload.groups.length, 20);
+    assert.ok(payload.groups.every((group) => group["others"] === undefined));
+  });
+
+  it("caps counterparties the same way", async () => {
+    const rows = rowsFor(SPENDS, (name) => ({ document: `${SPENDS.findIndex((spend) => spend.name === name)}`.padStart(14, "0"), counterpartyName: name }));
+    const payload = await getPayload(depsWith({ rows }), { ...YEAR, groupBy: "counterparty" });
+
+    assert.equal(payload.groups.length, 21);
+    assert.equal(payload.groups[20]?.["others"], true);
+    assert.equal(payload.groups[19]?.label, "TIE ALPHA");
+  });
+
+  it("does not cap months", async () => {
+    const rows = Array.from({ length: 24 }, (_, index) => {
+      const month = new Date(Date.UTC(2024, 6 + index, 15)).toISOString().slice(0, 10);
+      return tx({ id: `m-${index}`, localDate: month, amountCents: -100 });
+    });
+    const payload = await getPayload(depsWith({ rows }), { startDate: "2024-07-01", endDate: "2026-06-30", groupBy: "month" });
+
+    assert.equal(payload.groups.length, 24);
+  });
+});

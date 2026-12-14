@@ -1,31 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { z } from "zod";
-
-import { isCategoryFilterValue } from "../../core/category.ts";
 
 import type { TransactionFilter } from "../../core/contracts.ts";
 import type { DerivedTransaction } from "../../core/transaction.ts";
 import { decodeCursor, encodeCursor } from "../cursor.ts";
 import { toDecimal } from "../format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
-import { validateRange, validationMessage, toTransactionFilter } from "./transaction-input.ts";
-
-const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be YYYY-MM-DD");
-const categoryInput = z.string().refine(isCategoryFilterValue, 'must be a known category id, or "none" for uncategorized');
-const listTransactionsInput = z.object({
-  startDate: dateInput,
-  endDate: dateInput,
-  categories: z.array(categoryInput).optional(),
-  minAmountCents: z.number().int().optional(),
-  maxAmountCents: z.number().int().optional(),
-  accountType: z.enum(["BANK", "CREDIT", "INVESTMENT", "LOAN"]).optional(),
-  accountSubtype: z.string().min(1).optional(),
-  limit: z.number().int().min(1).max(100),
-  cursor: z.string().optional(),
-}).superRefine(validateRange);
-
-type ListTransactionsInput = z.infer<typeof listTransactionsInput>;
+import { listTransactionsInput, toTransactionFilter, validationMessage, type ListTransactionsInput } from "./transaction-input.ts";
 
 export const LIST_TRANSACTIONS_DESCRIPTION = `Lists individual transactions over a date range with a bounded page size.
 
@@ -33,10 +14,10 @@ Use this tool when:
 - You need the descriptions, amounts and ids behind an aggregate.
 - You need to inspect a page of matching transactions before requesting details.
 - You need to continue through a large result set with the returned cursor.
-
+- You need the rows for one merchant or person, by passing \`search\` with part of the description (accents and case do not matter) or a CPF/CNPJ, punctuated or not.
 - You need to find what has no category yet, by passing \`categories: ["none"]\`.
 
-Returns: Up to 100 transactions ordered newest first, with a cursor when more rows remain. Each row carries its category and \`categorySrc\`, which says where that category came from: \`override\` and \`counterparty\` are the user's own corrections, \`pluggy\` came from the bank data, and \`learned\` and \`mcc\` are inferred. The cursor belongs to the exact filters used for the request. If a connection is unavailable, available rows are returned with an explicit notice.`;
+Returns: Up to 100 transactions ordered newest first, with a cursor when more rows remain. Each row carries its category and \`categorySrc\`, which says where that category came from: \`override\` and \`counterparty\` are the user's own corrections, \`pluggy\` came from the bank data, and \`learned\` and \`mcc\` are inferred. The cursor belongs to the exact filters used for the request, \`search\` included. If a connection is unavailable, available rows are returned with an explicit notice.`;
 
 export function registerListTransactions(server: McpServer, deps: ToolDeps): void {
   server.registerTool(

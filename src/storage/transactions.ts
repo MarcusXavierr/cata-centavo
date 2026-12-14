@@ -132,6 +132,7 @@ function buildQuery(filter: TransactionFilter): { readonly sql: string; readonly
   addAmountFilters(conditions, parameters, filter.minAmountCents, filter.maxAmountCents);
   addAccountFilters(conditions, parameters, filter.accountType, filter.accountSubtype);
   addKeysetFilter(conditions, parameters, filter.after);
+  addSearchFilter(conditions, parameters, filter.search);
 
   let sql = `WITH derived AS (
     SELECT t.${TRANSACTION_COLUMNS.join(", t.")}, ${DERIVED_COLUMNS}
@@ -215,6 +216,24 @@ function addKeysetFilter(
   }
   conditions.push("(t.local_date, t.id) < (?, ?)");
   parameters.push(after.localDate, after.id);
+}
+
+/** `instr` rather than `LIKE`, so a `%` or `_` in the term is matched literally (ADR-0003). */
+function addSearchFilter(
+  conditions: string[],
+  parameters: Array<string | number>,
+  search: TransactionFilter["search"],
+): void {
+  if (search === undefined) {
+    return;
+  }
+  if (search.kind === "document") {
+    conditions.push("t.document = ?");
+    parameters.push(search.document);
+    return;
+  }
+  conditions.push("instr(t.description_norm, ?) > 0");
+  parameters.push(search.term);
 }
 
 function findByIds(db: DatabaseSync, ids: readonly string[]): readonly DerivedTransaction[] {

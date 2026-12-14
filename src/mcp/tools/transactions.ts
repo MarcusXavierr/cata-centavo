@@ -2,38 +2,31 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { aggregate, type Aggregate, type CategoryGroup } from "../../core/aggregate.ts";
+import { aggregate, GROUP_BY, type Aggregate, type GroupBy } from "../../core/aggregate.ts";
 import type { Account } from "../../core/account.ts";
-import { categoryById, isCategoryFilterValue } from "../../core/category.ts";
 import { todayIn } from "../../core/date.ts";
-import type { TransactionFilter } from "../../core/contracts.ts";
 
-import { toDecimal } from "../format.ts";
 import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
+import { toTransactionFilter, transactionFilterFields, validateRange, validationMessage } from "./transaction-input.ts";
+import { formatResponse } from "./transactions-format.ts";
 
 export { handleListTransactions, registerListTransactions, LIST_TRANSACTIONS_DESCRIPTION } from "./list-transactions.ts";
 
-export const GET_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category.
+export const GET_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category, month, merchant, counterparty or account.
 
 Use this tool when:
 - You need to know how much was spent in a period, overall or in one category.
-- You need to compare categories or periods against each other.
+- You need to know how much went to one merchant or person, by passing \`search\` with part of the description or a CPF/CNPJ.
+- You need month-by-month evolution, by passing \`groupBy: "month"\`.
+- You need to know where the money goes or comes from, by passing \`groupBy: "merchant"\`, \`"counterparty"\` or \`"account"\`.
 - You need transaction ids to look at individual rows afterwards.
 - You need to know how much is still uncategorized, by passing \`categories: ["none"]\`.
 
-Returns: \`spent\` and \`received\` as positive amounts, and one group per category with a signed total, a count and up to ten sample ids. Transfers between the user's own accounts and credit card bill payments are listed as groups but excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Instalments dated in the future are reported separately as \`upcoming\`. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks.`;
+Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks.`;
 
-const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be YYYY-MM-DD");
-const categoryInput = z.string().refine(isCategoryFilterValue, 'must be a known category id, or "none" for uncategorized');
-const getTransactionsInput = z.object({
-  startDate: dateInput,
-  endDate: dateInput,
-  categories: z.array(categoryInput).optional(),
-  minAmountCents: z.number().int().optional(),
-  maxAmountCents: z.number().int().optional(),
-  accountType: z.enum(["BANK", "CREDIT", "INVESTMENT", "LOAN"]).optional(),
-  accountSubtype: z.string().min(1).optional(),
+const getTransactionsInput = transactionFilterFields.extend({
+  groupBy: z.enum(GROUP_BY).optional(),
 }).superRefine(validateRange);
 
 type GetTransactionsInput = z.infer<typeof getTransactionsInput>;
@@ -65,12 +58,6 @@ export async function handleGetTransactions(deps: ToolDeps, input: unknown): Pro
   return executeGetTransactions({ deps, input: parsed.data, startedAt, log, reader: deps.reader });
 }
 
-function validateRange(input: { readonly startDate: string; readonly endDate: string }, context: z.RefinementCtx): void {
-  if (input.endDate < input.startDate) {
-    context.addIssue({ code: "custom", path: ["endDate"], message: "must not be before startDate" });
-  }
-}
-
 type ExecuteOptions = {
   readonly deps: ToolDeps;
   readonly input: GetTransactionsInput;
@@ -98,45 +85,20 @@ async function executeGetTransactions(options: ExecuteOptions): Promise<CallTool
     }
 
     const aggregateResult = readAggregate({ source: deps.source, reader, input, accounts: loaded.accounts, clock: deps.clock });
-    const response = formatResponse({ result: aggregateResult.result, input, currency, accounts: loaded.accounts, reader, today: aggregateResult.today });
+    const response = formatResponse({
+      result: aggregateResult.result,
+      groupBy: groupByOf(input),
+      range: input,
+      currency,
+      accounts: loaded.accounts,
+      dataThrough: reader.dataThrough(loaded.accounts.map((account) => account.id), aggregateResult.today),
+    });
 
     log.info({ durationMs: Date.now() - startedAt, outcome: "ok", rows: aggregateResult.rows }, "getTransactions finished");
     return textResult(response);
   } catch (error) {
     return finishToolError(log, startedAt, `Cannot read transactions: ${messageOf(error)}`, { outcome: "failure" });
   }
-}
-
-function validationMessage(error: z.ZodError): string {
-  const issue = error.issues[0];
-  if (issue === undefined) {
-    return "Invalid transaction filters.";
-  }
-  return `Invalid transaction filters: ${issue.path.join(".") || "input"} ${issue.message}.`;
-}
-
-function toFilter(input: GetTransactionsInput, accounts: readonly Account[]): TransactionFilter {
-  let filter: TransactionFilter = {
-    accountIds: accounts.map((account) => account.id),
-    from: input.startDate,
-    to: input.endDate,
-  };
-  if (input.categories !== undefined) {
-    filter = { ...filter, categories: input.categories };
-  }
-  if (input.minAmountCents !== undefined) {
-    filter = { ...filter, minAmountCents: input.minAmountCents };
-  }
-  if (input.maxAmountCents !== undefined) {
-    filter = { ...filter, maxAmountCents: input.maxAmountCents };
-  }
-  if (input.accountType !== undefined) {
-    filter = { ...filter, accountType: input.accountType };
-  }
-  if (input.accountSubtype !== undefined) {
-    filter = { ...filter, accountSubtype: input.accountSubtype };
-  }
-  return filter;
 }
 
 function oneCurrency(accounts: readonly Account[]): string | null {
@@ -189,42 +151,14 @@ type AggregateResult = {
 };
 
 function readAggregate(options: AggregateOptions): AggregateResult {
-  const filter = toFilter(options.input, options.accounts);
+  const filter = toTransactionFilter(options.input, options.accounts);
   const rows = options.reader.query(filter);
   const today = todayIn(options.clock);
-  return { result: aggregate(rows, today), rows: rows.length, today };
+  return { result: aggregate(rows, today, groupByOf(options.input)), rows: rows.length, today };
 }
 
-
-type FormatResponseOptions = {
-  readonly result: Aggregate;
-  readonly input: GetTransactionsInput;
-  readonly currency: string;
-  readonly accounts: readonly Account[];
-  readonly reader: NonNullable<ToolDeps["reader"]>;
-  readonly today: string;
-};
-
-function formatResponse(options: FormatResponseOptions): unknown {
-  const { result, input, currency, accounts, reader, today } = options;
-  let upcomingField: { readonly upcoming: { readonly total: string; readonly count: number } } | Record<string, never>;
-  if (result.upcoming.count === 0) {
-    upcomingField = {};
-  } else {
-    upcomingField = { upcoming: { total: toDecimal(result.upcoming.totalCents), count: result.upcoming.count } };
-  }
-
-  return {
-    from: input.startDate,
-    to: input.endDate,
-    currency,
-    spent: toDecimal(result.spentCents),
-    received: toDecimal(result.receivedCents),
-    groups: result.groups.map(formatGroup),
-    ...upcomingField,
-    accountsCovered: accounts.length,
-    dataThrough: [...reader.dataThrough(accounts.map((account) => account.id), today)].map(([connectionId, through]) => ({ connectionId, through })),
-  };
+function groupByOf(input: GetTransactionsInput): GroupBy {
+  return input.groupBy ?? GROUP_BY.category;
 }
 
 function messageOf(error: unknown): string {
@@ -232,22 +166,4 @@ function messageOf(error: unknown): string {
     return error.message;
   }
   return String(error);
-}
-
-function formatGroup(group: CategoryGroup): unknown {
-  let label = "Uncategorized";
-  if (group.categoryId !== null) {
-    const category = categoryById(group.categoryId);
-    if (category === undefined) {
-      throw new Error(`category ${group.categoryId} is not in the display taxonomy`);
-    }
-    label = category.pt;
-  }
-  return {
-    category: group.categoryId,
-    label,
-    total: toDecimal(group.totalCents),
-    count: group.count,
-    sampleIds: group.sampleIds,
-  };
 }
