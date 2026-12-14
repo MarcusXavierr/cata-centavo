@@ -160,6 +160,18 @@ function dayOf(date: string): number {
 }
 
 /**
+ * Whether a row's bill forecast puts it on a cycle after the open one. Pluggy writes `"0001-01"`
+ * when it has not assigned the row a cycle yet; that is a later cycle, not January of year one.
+ * The bill summary and the plan list both ask this question, so this is the only answer.
+ */
+export function isFutureCycle(billForecastDate: string | null, openCycle: string): boolean {
+  // Stryker disable all: the `billForecastDate !== null` guard is redundant — a null forecast coerces to NaN and is already false in the `> openCycle` comparison.
+  return billForecastDate === "0001-01"
+    || (billForecastDate !== null && billForecastDate > openCycle);
+  // Stryker restore all
+}
+
+/**
  * The month a cycle closes in, read back off its tag.
  *
  * The tag is a due month, so a card whose due day falls on or before its

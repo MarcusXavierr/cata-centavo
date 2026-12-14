@@ -1,5 +1,5 @@
 import type { CategoryId } from "./category.ts";
-import { instalmentFamily, wrappedInstalmentRowIds } from "./instalment-wrap.ts";
+import { perpetualCounterRowIds } from "./instalment-identity.ts";
 import { daysBetween } from "./date.ts";
 import { stableRows, trailingChain, type Cadence, type Chain } from "./recurring-cadence.ts";
 import { isSelfTransfer } from "./self-transfer.ts";
@@ -48,8 +48,9 @@ export const MAX_TRANSACTION_IDS = 24;
  * Finds subscriptions, fixed bills and recurring income in cached rows.
  *
  * Only exact repeating amounts count. Instalment purchases and transfers between
- * the user's own accounts are not recurrences; an instalment counter that
- * restarted after completing (a perpetual fee billed as instalments) is.
+ * the user's own accounts are not recurrences; a counter that restarted at 1
+ * after completing, as plan identity reads it (a perpetual fee billed as
+ * instalments), is: ADR 0009.
  */
 export function detectRecurringPayments(input: RecurringDetectionInput): RecurringDetection {
   const payments = [...groupRows(candidateRows(input.rows)).values()]
@@ -64,9 +65,8 @@ export function detectRecurringPayments(input: RecurringDetectionInput): Recurri
 }
 
 function candidateRows(rows: readonly DerivedTransaction[]): readonly DerivedTransaction[] {
-  const wrappedIds = wrappedInstalmentRowIds(rows);
-  const wrappedFamilies = new Set(rows.filter(({ id }) => wrappedIds.has(id)).map(instalmentFamily));
-  return rows.filter((row) => !isSelfTransfer(row) && (!isInstalment(row) || wrappedFamilies.has(instalmentFamily(row))));
+  const perpetualIds = perpetualCounterRowIds(rows);
+  return rows.filter((row) => !isSelfTransfer(row) && (!isInstalment(row) || perpetualIds.has(row.id)));
 }
 
 /** The same rule as `debitRows` in `instalment-grouping.ts`. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { closingCycleOf, identifyOpenCycle, type ClosingDateSource } from "../../src/core/bill.ts";
+import { closingCycleOf, identifyOpenCycle, isFutureCycle, type ClosingDateSource } from "../../src/core/bill.ts";
 import { todayIn } from "../../src/core/date.ts";
 import { bill, billFixture, type BillFixture } from "../fakes/bill-builder.ts";
 
@@ -156,6 +156,27 @@ describe("identifyOpenCycle", () => {
         identifyOpenCycle(fixture.bills, fixture.storedDay, fixture.balanceDueDate, todayIn(fixture.clock)),
         expected,
       );
+    });
+  }
+});
+
+describe("isFutureCycle", () => {
+  const FUTURE_CYCLE_CASES: readonly {
+    readonly name: string;
+    readonly forecast: string | null;
+    readonly expected: boolean;
+  }[] = [
+    { name: "the unassigned-cycle sentinel is future, not January of year one", forecast: "0001-01", expected: true },
+    { name: "a forecast one month past the open cycle is future", forecast: "2026-09", expected: true },
+    { name: "a forecast a year past the open cycle is future", forecast: "2027-01", expected: true },
+    { name: "a forecast equal to the open cycle is not future", forecast: "2026-08", expected: false },
+    { name: "a forecast before the open cycle is not future", forecast: "2026-07", expected: false },
+    { name: "no forecast at all is not future", forecast: null, expected: false },
+  ];
+
+  for (const { name, forecast, expected } of FUTURE_CYCLE_CASES) {
+    it(name, () => {
+      assert.equal(isFutureCycle(forecast, "2026-08"), expected);
     });
   }
 });

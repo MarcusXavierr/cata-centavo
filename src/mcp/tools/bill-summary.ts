@@ -96,7 +96,7 @@ async function summarizeDatedCard(options: DatedCardSummary): Promise<CallToolRe
   return textResult({
     ...base,
     cycle: formatCycle(openCycle, bills, account, storedDay),
-    ...formatDerivedFigures(account, rows, bills, openCycle),
+    ...formatDerivedFigures({ account, rows, bills, openCycle, today }),
     ...freshness,
   });
 }
