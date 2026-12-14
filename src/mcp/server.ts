@@ -12,6 +12,7 @@ import {
   registerSetClosingDay,
 } from "./tools/closing-days.ts";
 import { registerListInstalmentPlans } from "./tools/instalment-plans.ts";
+import { registerListRecurringPayments } from "./tools/recurring-payments.ts";
 import { registerListSources } from "./tools/sources.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
 import { registerGetTransactions, registerListTransactions } from "./tools/transactions.ts";
@@ -53,6 +54,7 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerGetBills,
   registerGetBillSummary,
   registerListInstalmentPlans,
+  registerListRecurringPayments,
   registerListSources,
 ];
 

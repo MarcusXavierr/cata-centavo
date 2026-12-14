@@ -3,6 +3,7 @@ import type { InstalmentPlan, InstalmentPlanDerivation } from "../../core/instal
 import type { TransactionReader, LoadResult } from "../../core/transactions.ts";
 import { toDecimal } from "../format.ts";
 import { formatSummaryBase } from "./bill-summary-format.ts";
+import { unavailableNotice } from "./connections.ts";
 
 /** A card's derivation retained with its identity for wire serialization. */
 export type CardPlans = {
@@ -85,18 +86,4 @@ function serializePlan(account: Account, plan: InstalmentPlan): Readonly<Record<
     status: plan.status,
     renewal: plan.renewal,
   };
-}
-
-function unavailableNotice(
-  unavailable: LoadResult["unavailable"],
-  connectionId: string | undefined,
-  connectionIds: readonly string[],
-): string | undefined {
-  if (unavailable.length > 0) {
-    return `Some connections were unavailable: ${unavailable.map((entry) => entry.connectionId).join(", ")}.`;
-  }
-  if (connectionId !== undefined && connectionIds.length === 0) {
-    return `Connection ${connectionId} is unavailable or not configured.`;
-  }
-  return undefined;
 }

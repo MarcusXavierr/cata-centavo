@@ -127,6 +127,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 - Freshness is Pluggy's schedule, not this server's. There is no "sync now": on-demand refresh is refused outright. One of the author's own three connections went three days without syncing while still reporting itself up to date, with nothing in the response explaining why.
 - A credit card's `usedCredit` figure is not what the card owes this month. It mixes the current billing cycle with instalments that have not been charged yet, and will not match what a banking app shows. `getBillSummary` answers that question instead, and it answers with a range rather than one number.
 - An instalment plan is put back together from the rows in the cache, so a purchase whose first instalments were never cached can say what is left to pay but not what it cost. `listInstalmentPlans` leaves that figure out instead of guessing at it.
+- `listRecurringPayments` only counts a charge that repeats at the same exact amount. Bills that change every month, like electricity, or a salary that moves around, are not listed. A new price also has to show up twice before it counts as a price change; one charge at a new amount looks like a one-off.
 - An investment position tells you what it is worth now and nothing about how it got there. Pluggy returns fields that look like cost and profit, but they are not defined the same way across position types, so publishing one as a return would give a precise-looking wrong answer. `getInvestments` also leaves currencies apart: no conversion, and no total across them.
 - A loan says how much the next instalment is, but not when it falls due. The bank sends no such date, so `getLoans` gives the contract's end date and the next amount rather than a date it worked out itself. A CET of zero means the bank did not report one, and it comes back as unknown, not as free credit. Loans are also left out of `getBalance` for now.
 
@@ -142,6 +143,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 - `listTransactions`: individual transactions over a date range, paged.
 - Both take an optional `search`: part of a description (accents and case don't matter) or a CPF/CNPJ.
 - `getTransactionDetails`: full details for a bounded set of transaction ids.
+- `listRecurringPayments`: subscriptions, fixed bills and regular income found in the cached transactions, with each one's cadence, typical amount, the old price when it went up, and the date the next charge is due.
 
 **Credit cards**
 - `getBills`: statements for one card, newest first.

@@ -44,6 +44,7 @@ describe("MCP server", () => {
       "getBills",
       "getBillSummary",
       "listInstalmentPlans",
+      "listRecurringPayments",
       "listSources",
     ]);
     for (const name of ["getTransactions", "listTransactions"]) {
@@ -177,6 +178,59 @@ describe("MCP server", () => {
       totalContracts: 1,
       unavailable: [],
     });
+
+    await client.close();
+    await server.close();
+  });
+
+  it("detects a six-month streaming charge through the assembled server, with no feature-specific Pluggy call", async () => {
+    const months = ["01", "02", "03", "04", "05", "06"];
+    const source = fakeSource({
+      transactions: {
+        "acc-2": months.map((month) => tx({
+          id: `netflix-${month}`,
+          accountId: "acc-2",
+          connectionId: "conn-1",
+          accountType: "CREDIT",
+          accountSubtype: "CREDIT_CARD",
+          localDate: `2025-${month}-05`,
+          occurredAt: `2025-${month}-05T15:00:00.000Z`,
+          amountCents: -5_590,
+          description: "NETFLIX.COM",
+          descriptionNorm: "NETFLIX COM",
+        })),
+      },
+    });
+    const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    const result = await client.callTool({ name: "listRecurringPayments", arguments: {} });
+    const content = (result.content as { type: "text"; text: string }[])[0];
+    assert.ok(content !== undefined);
+    const payload = JSON.parse(content.text);
+
+    assert.deepEqual(payload.debits, [{
+      name: "NETFLIX COM",
+      key: "NETFLIX COM",
+      cadence: "monthly",
+      status: "active",
+      currency: "BRL",
+      typicalAmount: "-55.90",
+      latestAmount: "-55.90",
+      amountChanged: false,
+      lastDate: "2025-06-05",
+      nextExpectedDate: "2025-07-05",
+      occurrences: 6,
+      transactionIds: ["netflix-06", "netflix-05", "netflix-04", "netflix-03", "netflix-02", "netflix-01"],
+      accountIds: ["acc-2"],
+      category: "01000000",
+    }]);
+    assert.deepEqual(payload.credits, []);
+    assert.deepEqual(source.bank.calls.filter((call) => !/^(getAccounts|transactions):/.test(call)), []);
 
     await client.close();
     await server.close();
