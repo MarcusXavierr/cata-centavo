@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.0: 2026-12-13
+
+### Features
+
+- **`search` on `listTransactions` and `getTransactions`** — find transactions by part of a description or by the CPF/CNPJ on them.
+  - Accents, case and acquirer prefixes like `PAG*` don't matter, so `ifood` finds `PAG*IFOOD`
+  - A CPF or CNPJ, punctuated or not, matches the document exactly instead of the description text
+  - A term that normalizes to nothing, such as `LTDA`, is refused rather than matching every row
+  - In #26
+
+- **`groupBy` on `getTransactions`** — totals by category, month, merchant, counterparty or account.
+  - Every group carries what was spent and received in it, and the groups add up to the headline totals
+  - Merchant and counterparty stop at the top 20 by spend, with the rest folded into one `Outros` group
+  - Own-account transfers and bill payments stay in their group but out of spent and received
+  - The default grouping is still category, with the same fields as before
+  - In #26
+
+- **`getLoans`** — loan, financing and overdraft contracts across your connections.
+  - Outstanding balance, next instalment amount, instalments paid, remaining and overdue, CET and effective rate
+  - Totals per currency
+  - Settled contracts and an unused overdraft stay hidden unless `includeSettled` is set
+  - A connection that fails is listed under `unavailable` while the others still answer
+  - In #28
+
+- **`listRecurringPayments`** — subscriptions, fixed bills and regular income found in the cached transactions.
+  - Cadence, typical and latest amount, the old price after an increase, and when the next charge is due
+  - Debits and credits listed apart
+  - Cancelled series hidden unless `includeInactive` is set
+  - No extra Pluggy call: it reads the same cache as the transaction tools
+  - In #30
+
+### Notes
+
+- `getLoans` has no next due date. The bank sends none, so the tool gives the contract's end date and the next amount instead of projecting a date. A CET of zero means the bank did not report one, and it is left out rather than shown as free credit. Loans are still not part of `getBalance`.
+- `listRecurringPayments` only counts charges that repeat at the exact same amount, so a bill that changes every month, like electricity, is not listed. A new price has to repeat once before it counts as an increase.
+- Architectural decisions now live in one record each under `docs/adr/`, starting at 0002.
+
 ## 0.3.1: 2026-07-31
 
 ### Bug Fixes
