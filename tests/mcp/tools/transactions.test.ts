@@ -11,6 +11,7 @@ import {
   SUMMARIZE_TRANSACTIONS_DESCRIPTION,
 } from "../../../src/mcp/tools/transactions.ts";
 import { GET_BILL_SUMMARY_DESCRIPTION } from "../../../src/mcp/tools/bills.ts";
+import { COMPARE_SPENDING_DESCRIPTION } from "../../../src/mcp/tools/compare-spending.ts";
 
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
@@ -796,6 +797,7 @@ describe("spending tool descriptions point at stale connections", () => {
     summarizeTransactions: SUMMARIZE_TRANSACTIONS_DESCRIPTION,
     listTransactions: LIST_TRANSACTIONS_DESCRIPTION,
     getBillSummary: GET_BILL_SUMMARY_DESCRIPTION,
+    compareSpending: COMPARE_SPENDING_DESCRIPTION,
   };
 
   for (const [name, description] of Object.entries(descriptions)) {
