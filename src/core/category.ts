@@ -2,8 +2,8 @@
  * The project's closed category list: Pluggy's 22 top-level categories, taken
  * verbatim from `GET /categories` (ADR §12.4 step 2 — copy a taxonomy already
  * validated in production rather than invent one). Every child category rolls
- * up to its top-level ancestor; the full 130-entry tree and that roll-up
- * belong with the `cache.db` seed, not here.
+ * up to its top-level ancestor; the full 130-entry tree, with a label for
+ * every entry, lives in `taxonomy-tree.ts`.
  *
  * A `const` object plus a derived union, not an `enum` (ADR §13): `enum` is not
  * erasable syntax, and a string `enum` is nominal, so a category arriving as
@@ -64,18 +64,6 @@ export const CATEGORY_IDS: readonly CategoryId[] = Object.values(CATEGORIES).map
  */
 export function isCategoryId(value: string): value is CategoryId {
   return BY_ID.has(value);
-}
-
-/**
- * What a read tool's `categories` filter accepts: one of the 22, or `"none"`
- * for the rows the derivation could not categorize.
- *
- * `"none"` exists because after the enrichment stops, "show me what has no
- * category so I can fix it" is the workflow, and the aggregate's null group
- * samples ten ids rather than listing them (design D6).
- */
-export function isCategoryFilterValue(value: string): value is CategoryId | "none" {
-  return value === "none" || isCategoryId(value);
 }
 
 /** The category behind an id, or `undefined` when the id is not one of ours. */

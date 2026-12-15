@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Account } from "../../core/account.ts";
-import { isCategoryFilterValue } from "../../core/category.ts";
+import { isCategoryFilterValue } from "../../core/taxonomy.ts";
 import type { TransactionFilter } from "../../core/contracts.ts";
 import { parseSearch } from "../../core/transaction-search.ts";
 
