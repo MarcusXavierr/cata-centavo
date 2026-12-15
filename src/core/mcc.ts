@@ -1,4 +1,5 @@
 import { CATEGORIES, type CategoryId } from "./category.ts";
+import type { TaxonomyId } from "./taxonomy-tree.ts";
 
 /**
  * One row of the MCC table: the winning category plus the evidence behind it.
@@ -15,6 +16,10 @@ export type MccMapping = {
   readonly category: CategoryId;
   readonly samples: number;
   readonly agreeing: number;
+  /** The id below `category` the evidence agrees on, when it does; absent when the code stays at its group. */
+  readonly subcategory?: TaxonomyId;
+  /** How many of the code's samples in `category` sit under `subcategory`. */
+  readonly subcategoryAgreeing?: number;
 };
 
 /**

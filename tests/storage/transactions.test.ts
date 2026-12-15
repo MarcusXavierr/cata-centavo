@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Logger, TransactionFilter } from "../../src/core/contracts.ts";
+import type { CategoryFilterValue, Logger, TransactionFilter } from "../../src/core/contracts.ts";
 
 import { openDatabase } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
@@ -117,6 +117,7 @@ describe("replaceAccount", () => {
       ...row,
       category: "01000000",
       categorySrc: "pluggy",
+      subcategory: null,
     });
   });
 
@@ -202,6 +203,48 @@ describe("query", () => {
   });
 });
 
+
+describe("query by a category below a group", () => {
+  const ROWS = [
+    tx({ id: "uber-1", accountId: "acc-card", localDate: "2026-05-03", categoryId: "19010000" }),
+    tx({ id: "uber-2", accountId: "acc-card", localDate: "2026-05-02", categoryId: "19010000" }),
+    tx({ id: "uber-3", accountId: "acc-card", localDate: "2026-05-01", categoryId: "19010000" }),
+    tx({ id: "fuel", accountId: "acc-card", localDate: "2026-05-04", categoryId: "19050001" }),
+    tx({ id: "transport", accountId: "acc-card", localDate: "2026-05-05", categoryId: "19000000" }),
+    tx({ id: "unknown", accountId: "acc-card", localDate: "2026-05-06", categoryId: null }),
+    tx({ id: "food", accountId: "acc-card", localDate: "2026-05-07", categoryId: "11020000" }),
+  ];
+
+  function subStore() {
+    const store = storeFor();
+    store.replaceAccount("acc-card", "conn-1", ROWS, null);
+    return store;
+  }
+
+  const CASES: readonly { readonly name: string; readonly categories: readonly CategoryFilterValue[]; readonly ids: readonly string[] }[] = [
+    { name: "a subcategory matches only its own rows", categories: ["19010000"], ids: ["uber-1", "uber-2", "uber-3"] },
+    { name: "an intermediate id matches the rows below it", categories: ["19050000"], ids: ["fuel"] },
+    { name: "a group still matches everything under it", categories: ["19000000"], ids: ["transport", "fuel", "uber-1", "uber-2", "uber-3"] },
+    { name: "\"none\" and a subcategory are OR-ed", categories: ["none", "19010000"], ids: ["unknown", "uber-1", "uber-2", "uber-3"] },
+    { name: "a group and a subcategory of another group are OR-ed", categories: ["11000000", "19050001"], ids: ["food", "fuel"] },
+  ];
+
+  for (const { name, categories, ids } of CASES) {
+    it(name, () => {
+      assert.deepEqual(idsOf(subStore().query({ ...WIDE_FILTER, categories })), ids);
+    });
+  }
+
+  it("pages a subcategory filter in SQL without repeating or skipping a row", () => {
+    const store = subStore();
+    const first = store.query({ ...WIDE_FILTER, categories: ["19010000"], limit: 2 });
+    const last = first.at(-1);
+    assert.ok(last);
+    const second = store.query({ ...WIDE_FILTER, categories: ["19010000"], limit: 2, after: { localDate: last.localDate, id: last.id } });
+
+    assert.deepEqual([...idsOf(first), ...idsOf(second)], ["uber-1", "uber-2", "uber-3"]);
+  });
+});
 
 describe("byIds", () => {
   it("returns the requested rows and handles an empty request", () => {

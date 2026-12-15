@@ -167,10 +167,16 @@ describe("summarizeTransactions", () => {
     assert.equal(result.isError, true);
   });
 
-  it("rejects a leaf category, which is not a filter vocabulary", async () => {
-    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11010000"] });
+  it("rejects a numeric id that is not in the category tree", async () => {
+    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11019999"] });
 
     assert.equal(result.isError, true);
+  });
+
+  it("accepts a subcategory id as a filter", async () => {
+    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11010000"] });
+
+    assert.notEqual(result.isError, true);
   });
 
   it("rejects an end date before the start date", async () => {

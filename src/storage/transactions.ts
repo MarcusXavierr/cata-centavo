@@ -1,10 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { CategoryId } from "../core/category.ts";
-
-import type { CategoryFilterValue, Clock, Logger, TransactionFilter, TransactionStore } from "../core/contracts.ts";
+import type { Clock, Logger, TransactionFilter, TransactionStore } from "../core/contracts.ts";
 import type { DerivedTransaction, Transaction } from "../core/transaction.ts";
-import { DERIVED_CATEGORY, DERIVED_COLUMNS } from "./category-sql.ts";
+import { categoryCondition } from "./category-filter.ts";
+import { DERIVED_COLUMNS } from "./category-sql.ts";
 import { harvest } from "./harvest.ts";
 import { ownerWriter } from "./owners.ts";
 import { rowToDerived, transactionValues } from "./transaction-row.ts";
@@ -151,24 +150,6 @@ function buildQuery(filter: TransactionFilter): { readonly sql: string; readonly
   }
 
   return { sql, parameters };
-}
-
-function categoryCondition(categories: readonly CategoryFilterValue[]): { readonly sql: string; readonly parameters: readonly string[] } {
-  // Stryker disable next-line ConditionalExpression,BlockStatement: an empty category filter must remain an explicit no-match query.
-  if (categories.length === 0) {
-    return { sql: "1 = 0", parameters: [] };
-  }
-  const ids = categories.filter((value): value is CategoryId => value !== "none");
-  const wantsNone = categories.length !== ids.length;
-
-  const clauses: string[] = [];
-  if (ids.length > 0) {
-    clauses.push(`${DERIVED_CATEGORY} IN (${placeholders(ids.length)})`);
-  }
-  if (wantsNone) {
-    clauses.push(`${DERIVED_CATEGORY} IS NULL`);
-  }
-  return { sql: `(${clauses.join(" OR ")})`, parameters: ids };
 }
 
 /** An undated account is matched outright, so its rows come back whatever `from` and `to` say. */

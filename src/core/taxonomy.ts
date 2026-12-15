@@ -137,13 +137,14 @@ export function ancestorsOf(id: TaxonomyId): readonly TaxonomyId[] {
 }
 
 /**
- * What a read tool's `categories` filter accepts: one of the 22, or `"none"`
- * for the rows the derivation could not categorize.
+ * What a read tool's `categories` filter accepts: any id in the tree, a group
+ * or anything below one, or `"none"` for the rows the derivation could not
+ * categorize.
  *
  * `"none"` exists because after the enrichment stops, "show me what has no
  * category so I can fix it" is the workflow, and the aggregate's null group
  * samples ten ids rather than listing them (design D6).
  */
-export function isCategoryFilterValue(value: string): value is CategoryId | "none" {
-  return value === "none" || isCategoryId(value);
+export function isCategoryFilterValue(value: string): value is TaxonomyId | "none" {
+  return value === "none" || isTaxonomyId(value);
 }

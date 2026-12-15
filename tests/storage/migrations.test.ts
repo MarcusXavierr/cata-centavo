@@ -6,6 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 
 import { MCC_CATEGORIES } from "../../src/core/mcc.ts";
+import { ancestorsOf } from "../../src/core/taxonomy.ts";
+import { TAXONOMY } from "../../src/core/taxonomy-tree.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS, DATA_MIGRATIONS } from "../../src/storage/migrations.ts";
 
@@ -22,6 +24,44 @@ describe("CACHE_MIGRATIONS", () => {
     const row = db.prepare("SELECT category FROM mcc_categories WHERE mcc = '780'").get();
     assert.equal(row?.["category"], "05000000");
     db.close();
+  });
+});
+
+describe("the category tree seed", () => {
+  it("seeds one roll-up row per tree id", () => {
+    const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM category_rollup").get()?.["n"], TAXONOMY.length);
+    assert.equal(db.prepare("SELECT top_id FROM category_rollup WHERE id = '19050001'").get()?.["top_id"], "19000000");
+    assert.equal(db.prepare("SELECT top_id FROM category_rollup WHERE id = '11000000'").get()?.["top_id"], "11000000");
+    db.close();
+  });
+
+  it("seeds every id with itself and each of its ancestors", () => {
+    const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+    const ancestors = db
+      .prepare("SELECT ancestor_id FROM category_ancestors WHERE id = '19050001' ORDER BY ancestor_id")
+      .all()
+      .map((row) => String(row["ancestor_id"]));
+    assert.deepEqual(ancestors, ["19000000", "19050000", "19050001"]);
+    const total = TAXONOMY.reduce((sum, entry) => sum + ancestorsOf(entry.id).length, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM category_ancestors").get()?.["n"], total);
+    db.close();
+  });
+
+  it("rebuilds a cache stamped at the previous version so the tree tables appear", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cata-migrations-test-"));
+    const path = join(dir, "cache.db");
+    try {
+      const previous = CACHE_MIGRATIONS.slice(0, -1);
+      assert.deepEqual([previous.at(-1)?.to, CACHE_MIGRATIONS.at(-1)?.to], [4, 5]);
+      openDatabase({ path, migrations: previous, policy: "rebuild" }).close();
+      const db = openDatabase({ path, migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM category_rollup").get()?.["n"], TAXONOMY.length);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM mcc_categories").get()?.["n"], MCC_CATEGORIES.length);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -64,7 +104,7 @@ describe("credits changed meaning (payer, not receiver)", () => {
 
       const db = openDatabase({ path: path("cache.db"), migrations: CACHE_MIGRATIONS, policy: "rebuild" });
 
-      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 4);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 5);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get()?.["n"], 0);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transaction_sync").get()?.["n"], 0);
       db.close();

@@ -1,5 +1,5 @@
 import type { CategorySource } from "../../src/core/category-source.ts";
-import { topCategoryOf } from "../../src/core/taxonomy.ts";
+import { isTaxonomyId, topCategoryOf, type TaxonomyId } from "../../src/core/taxonomy.ts";
 import type { DerivedTransaction, Transaction } from "../../src/core/transaction.ts";
 
 /** Builds a complete synthetic transaction, with overrides for focused cases. */
@@ -39,6 +39,10 @@ export function tx(overrides: Partial<Transaction> = {}): Transaction {
  * report it as `pluggy` — so a test that only cares about amounts and dates does
  * not have to name a branch. Pass `category`/`categorySrc` explicitly to stand
  * in for an override, a learned counterparty or a row nothing could categorize.
+ *
+ * The subcategory follows the same default: the leaf when it sits below its
+ * group, the way the Pluggy branch reports it. A row that names its own
+ * `categorySrc` gets none unless it passes `subcategory` too.
  */
 export function derived(overrides: Partial<DerivedTransaction> = {}): DerivedTransaction {
   const row = tx(overrides);
@@ -47,5 +51,9 @@ export function derived(overrides: Partial<DerivedTransaction> = {}): DerivedTra
   if (category !== null) {
     categorySrc = "pluggy";
   }
-  return { ...row, category, categorySrc, ...overrides };
+  let subcategory: TaxonomyId | null = null;
+  if (overrides.categorySrc === undefined && row.categoryId !== null && category !== null && row.categoryId !== category && isTaxonomyId(row.categoryId)) {
+    subcategory = row.categoryId;
+  }
+  return { ...row, category, categorySrc, subcategory, ...overrides };
 }

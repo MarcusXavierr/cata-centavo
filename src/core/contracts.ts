@@ -9,6 +9,7 @@
 import type { Account } from "./account.ts";
 import type { Bill } from "./bill.ts";
 import type { CategoryId } from "./category.ts";
+import type { TaxonomyId } from "./taxonomy-tree.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
 import type { InvestmentPosition } from "./investment.ts";
@@ -140,9 +141,9 @@ export type OwnerIdentity = {
 };
 
 
-/** A top-level category id, or the absence of one. */
+/** Any category id in the tree, or the absence of one. */
 
-export type CategoryFilterValue = CategoryId | "none";
+export type CategoryFilterValue = TaxonomyId | "none";
 
 /** What a cached transaction range is filtered by. */
 export type TransactionFilter = {
