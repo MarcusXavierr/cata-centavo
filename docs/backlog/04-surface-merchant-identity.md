@@ -26,3 +26,7 @@ Worth saying plainly for whoever picks this up: on a marketplace the CNPJ resolv
 * `getTransactionDetails` returns the merchant's business name, CNPJ and CNAE, the bank's raw description, and the card's last four digits, each omitted rather than blank when Pluggy sends nothing.
 * A cache built before the change serves the new fields after one re-harvest, with no manual delete.
 * Measured coverage for each new field is recorded per account type, and §12.1's table no longer claims `merchant.cnpj` comes back undefined.
+
+## Update (2026-12-13): `merchant` is gone
+
+A [new probe](https://github.com/MarcusXavierr/cata-centavo/blob/main/docs/research/2026-12-13-new-endpoints-probe.md) across all five connections found `merchant` on **0 of 3244** transactions, down from the 22.4% the ADR measured in July. The merchant half of this ticket (`businessName`, `cnpj`, `cnae`) has nothing to carry today. What remains worth doing: `descriptionRaw` (97.8% of rows) and `creditCardMetadata.cardNumber` (2109 of 2124 card rows). Keep `merchant` optional in the wire schema in case it comes back, but don't build on it.
