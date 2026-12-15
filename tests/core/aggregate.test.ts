@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { aggregate, GROUP_BY, groupLimit, groupName, groupRows, type TransactionGroup } from "../../src/core/aggregate.ts";
 import { CATEGORIES } from "../../src/core/category.ts";
+import { TAXONOMY } from "../../src/core/taxonomy-tree.ts";
 import { derived } from "../fakes/transaction-builder.ts";
 
 const TODAY = "2026-06-30";
@@ -264,6 +265,21 @@ describe("aggregate", () => {
     assert.equal(aggregate(accounts, TODAY, GROUP_BY.account).groups.length, 25);
     assert.equal(aggregate(categories, TODAY).groups.length, categories.length);
     assert.ok(categories.length > 20);
+  });
+
+  it("does not cap subcategories, and keys rows without one on their group", () => {
+    const leaves = TAXONOMY.filter((entry) => entry.parentId !== null).slice(0, 25);
+    const rows = [
+      ...leaves.map((entry, index) => derived({ id: `s-${index}`, categoryId: entry.id, amountCents: -100 })),
+      derived({ id: "group-only", categoryId: "19000000", amountCents: -100 }),
+      derived({ id: "uncategorized", categoryId: null, amountCents: -100 }),
+    ];
+
+    const keys = aggregate(rows, TODAY, GROUP_BY.subcategory).groups.map((group) => group.kind === "keyed" && group.key);
+
+    assert.equal(keys.length, 27);
+    assert.ok(keys.includes("19000000"));
+    assert.ok(keys.includes(null));
   });
 
   it("breaks a category tie by key, uncategorized first", () => {

@@ -121,4 +121,61 @@ describe("subcategories end to end", () => {
       await close();
     }
   });
+
+  it("groups by subcategory, one bucket per group for rows without one, adding up to the total", async () => {
+    const { call, close } = await connect();
+    try {
+      const bySub = await call("summarizeTransactions", { groupBy: "subcategory" });
+      assert.equal(bySub["groupBy"], "subcategory");
+      assert.deepEqual(slim(bySub.groups, "subcategory"), [
+        { key: "05100000", label: "Pagamento de cartão de crédito", spent: "0.00" },
+        { key: "19000000", label: "Transporte (sem subcategoria)", spent: "80.00" },
+        { key: "11010000", label: "Restaurantes, bares e lanchonetes", spent: "60.00" },
+        { key: "11020000", label: "Delivery de alimentos", spent: "45.00" },
+        { key: "19010000", label: "Táxi e transporte privado urbano", spent: "30.00" },
+        { key: "11000000", label: "Alimentos e bebidas (sem subcategoria)", spent: "12.00" },
+        { key: "19020000", label: "Transporte público", spent: "5.00" },
+      ]);
+      const summed = bySub.groups.reduce((sum, group) => sum + Number(group["spent"]), 0);
+      assert.equal(summed.toFixed(2), bySub.spent);
+      assert.deepEqual(bySub["withoutSubcategory"], [
+        { category: "19000000", label: "Transporte", count: 1, spent: "80.00" },
+        { category: "11000000", label: "Alimentos e bebidas", count: 1, spent: "12.00" },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("says a subcategory total is a lower bound when its group has rows without one", async () => {
+    const { call, close } = await connect();
+    try {
+      const rides = await call("summarizeTransactions", { categories: ["19010000"] });
+      assert.deepEqual(rides["withoutSubcategory"], [{ category: "19000000", label: "Transporte", count: 1, spent: "80.00" }]);
+
+      const transport = await call("summarizeTransactions", { categories: ["19000000"] });
+      assert.equal("withoutSubcategory" in transport, false);
+
+      const ridesAndFood = await call("summarizeTransactions", { categories: ["19010000", "11000000"] });
+      assert.deepEqual(ridesAndFood["withoutSubcategory"], [{ category: "19000000", label: "Transporte", count: 1, spent: "80.00" }]);
+
+      const delivery = await call("listTransactions", { categories: ["11020000"], limit: 100 });
+      assert.deepEqual(delivery.transactions.map((row) => row["id"]), ["ifood"]);
+      assert.deepEqual(delivery["withoutSubcategory"], [{ category: "11000000", label: "Alimentos e bebidas", count: 1 }]);
+
+      const compared = await call("compareSpending", {
+        startDate: undefined,
+        endDate: undefined,
+        periodA: { startDate: "2026-04-01", endDate: "2026-04-30" },
+        periodB: { startDate: "2026-05-01", endDate: "2026-05-31" },
+        categories: ["19010000"],
+      });
+      const periodA = compared["periodA"] as Record<string, unknown>;
+      const periodB = compared["periodB"] as Record<string, unknown>;
+      assert.deepEqual(periodA["withoutSubcategory"], []);
+      assert.deepEqual(periodB["withoutSubcategory"], [{ category: "19000000", label: "Transporte", count: 1, spent: "80.00" }]);
+    } finally {
+      await close();
+    }
+  });
 });

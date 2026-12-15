@@ -12,6 +12,7 @@ export const GROUP_BY = {
   merchant: "merchant",
   counterparty: "counterparty",
   account: "account",
+  subcategory: "subcategory",
 } as const;
 
 export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
@@ -54,6 +55,8 @@ const AXES: Readonly<Record<GroupBy, Axis>> = {
   merchant: { key: (row) => row.descriptionNorm, name: unnamed, compare: bySpending, capped: true },
   counterparty: { key: (row) => row.document, name: latestCounterpartyName, compare: bySpending, capped: true },
   account: { key: (row) => row.accountId, name: unnamed, compare: bySpending, capped: false },
+  // A row without a subcategory keys on its group, one bucket per parent, so the groups still add up (ADR-0011).
+  subcategory: { key: (row) => row.subcategory ?? row.category, name: unnamed, compare: byMagnitude, capped: false },
 };
 
 type Classification = "upcoming" | "excluded" | "spent" | "received" | "zero";
