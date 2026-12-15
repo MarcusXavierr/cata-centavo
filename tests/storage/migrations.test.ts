@@ -48,6 +48,17 @@ describe("the category tree seed", () => {
     db.close();
   });
 
+  it("seeds the MCC table's subcategories", () => {
+    const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+    const ride = db.prepare("SELECT category, subcategory, subcategory_agreeing FROM mcc_categories WHERE mcc = '4121'").get();
+    assert.deepEqual({ ...ride }, { category: "19000000", subcategory: "19010000", subcategory_agreeing: 283 });
+    const stays = db.prepare("SELECT subcategory, subcategory_agreeing FROM mcc_categories WHERE mcc = '5411'").get();
+    assert.deepEqual({ ...stays }, { subcategory: null, subcategory_agreeing: null });
+    const descended = db.prepare("SELECT COUNT(*) AS n FROM mcc_categories WHERE subcategory IS NOT NULL").get()?.["n"];
+    assert.equal(descended, MCC_CATEGORIES.filter((entry) => entry.subcategory !== undefined).length);
+    db.close();
+  });
+
   it("rebuilds a cache stamped at the previous version so the tree tables appear", () => {
     const dir = mkdtempSync(join(tmpdir(), "cata-migrations-test-"));
     const path = join(dir, "cache.db");

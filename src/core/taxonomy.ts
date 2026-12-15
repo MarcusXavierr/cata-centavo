@@ -136,6 +136,23 @@ export function ancestorsOf(id: TaxonomyId): readonly TaxonomyId[] {
   return chain;
 }
 
+const CHILDREN: ReadonlyMap<string, readonly TaxonomyId[]> = groupChildren();
+
+function groupChildren(): ReadonlyMap<string, readonly TaxonomyId[]> {
+  const children = new Map<string, TaxonomyId[]>();
+  for (const entry of TAXONOMY) {
+    if (entry.parentId !== null) {
+      children.set(entry.parentId, [...(children.get(entry.parentId) ?? []), entry.id]);
+    }
+  }
+  return children;
+}
+
+/** The ids directly below one, in the tree's order; none for a leaf. */
+export function childrenOf(id: TaxonomyId): readonly TaxonomyId[] {
+  return CHILDREN.get(id) ?? [];
+}
+
 /**
  * What a read tool's `categories` filter accepts: any id in the tree, a group
  * or anything below one, or `"none"` for the rows the derivation could not

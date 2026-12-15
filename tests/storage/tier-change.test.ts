@@ -151,4 +151,23 @@ describe("the tier change", () => {
       cleanup();
     }
   });
+
+  it("resolves a card ride-hailing charge to the ride-hailing subcategory through the MCC table once Pluggy goes quiet", () => {
+    const { store, cleanup } = setupStore();
+    try {
+      walk(store, ENRICHED, "1");
+      const newRide = tx({ id: "card-ride-2", accountId: "acc-card", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-07-22", amountCents: -1_800, categoryId: null, mcc: "4121" });
+      walk(store, [...BARE, newRide], "2");
+
+      const byId = new Map(store.query(WIDE).map((row) => [row.id, row]));
+      assert.equal(byId.get("card-ride-2")?.category, "19000000");
+      assert.equal(byId.get("card-ride-2")?.categorySrc, "mcc");
+      assert.equal(byId.get("card-ride-2")?.subcategory, "19010000");
+      assert.equal(byId.get("card-ride")?.categorySrc, "pluggy");
+      assert.equal(byId.get("card-ride")?.subcategory, "19010000");
+      assert.deepEqual(store.query({ ...WIDE, categories: ["19010000"] }).map((row) => row.id), ["card-ride-2", "card-ride"]);
+    } finally {
+      cleanup();
+    }
+  });
 });

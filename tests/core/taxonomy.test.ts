@@ -4,6 +4,7 @@ import { describe, it, test } from "node:test";
 import { CATEGORY_IDS, CATEGORIES } from "../../src/core/category.ts";
 import {
   ancestorsOf,
+  childrenOf,
   buildRollup,
   isCategoryFilterValue,
   isTaxonomyId,
@@ -171,6 +172,21 @@ describe("ancestorsOf", () => {
       assert.deepEqual(ancestorsOf(id), expected);
     });
   }
+});
+
+describe("childrenOf", () => {
+  it("lists the ids directly below one, in the tree's order", () => {
+    assert.deepEqual(childrenOf("19050000"), ["19050001", "19050002", "19050003", "19050004", "19050005", "19050006"]);
+  });
+
+  it("does not list grandchildren", () => {
+    assert.equal(childrenOf("19000000").includes("19050001"), false);
+    assert.ok(childrenOf("19000000").includes("19050000"));
+  });
+
+  it("lists nothing below a leaf", () => {
+    assert.deepEqual(childrenOf("19010000"), []);
+  });
 });
 
 describe("isTaxonomyId", () => {

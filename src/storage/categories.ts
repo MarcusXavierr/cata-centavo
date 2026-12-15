@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { CategoryId } from "../core/category.ts";
+import type { TaxonomyId } from "../core/taxonomy.ts";
 import type { CategoryWriter, Clock } from "../core/contracts.ts";
 import { isDocument } from "../core/counterparty.ts";
 
@@ -77,7 +77,7 @@ function knownIds(db: DatabaseSync, ids: readonly string[]): ReadonlySet<string>
 function setCategory(
   context: WriterContext,
   ids: readonly string[],
-  category: CategoryId,
+  category: TaxonomyId,
 ): { readonly updated: number; readonly unknownIds: readonly string[] } {
   if (ids.length === 0) {
     return { updated: 0, unknownIds: [] };
@@ -102,7 +102,7 @@ function setCategory(
 function setCounterpartyCategory(
   context: WriterContext,
   document: string,
-  category: CategoryId,
+  category: TaxonomyId,
 ): { readonly affected: number } {
   const digits = document.replace(/\D/gu, "");
   if (!isDocument(digits)) {
