@@ -6,7 +6,6 @@
 **Ticket:** [#44](https://github.com/MarcusXavierr/cata-centavo/issues/44)
 **Status:** created
 **Size:** 3–4 days
-**Depends on:** [#26](https://github.com/MarcusXavierr/cata-centavo/issues/26) (only for the `groupBy: "subcategory"` part)
 
 ## Goal
 
@@ -20,10 +19,10 @@ Every read rolls the category up to one of 22 groups, so delivery is lost inside
 
 - **Two fields, one contract.** `category` stays one of the 22 groups, unchanged. A new `subcategory` (`{ id, label }`, or `null`) carries the most specific id below that group, at whatever depth the tree has. The subcategory comes from the same branch that decided the category: a manual correction to a group without a subcategory yields `null`, never the stale Pluggy leaf from another group.
 - **Labels as code.** Ship the 130 English and Portuguese labels from `GET /categories` next to the ids already in `src/core/taxonomy-tree.ts`, as the 22 groups are, so no read calls Pluggy.
-- **Filter on any id.** The existing `categories` input of `getTransactions` and `listTransactions` accepts any id in the tree and matches the id and its descendants: `19000000` is the whole group, `19010000` only ride-hailing. No new parameter.
+- **Filter on any id.** The existing `categories` input of `summarizeTransactions`, `listTransactions` and `compareSpending` accepts any id in the tree and matches the id and its descendants: `19000000` is the whole group, `19010000` only ride-hailing. No new parameter.
 - **Corrections and fallbacks at subcategory depth.** `setCategory` and `setCounterpartyCategory` accept any id in the tree. The MCC table (`src/core/mcc.ts`) is re-derived to map to the most specific category the evidence supports (e.g. MCC 4121 to ride-hailing), so a subcategory survives if Pluggy stops categorizing. The card-bill exclusion in `src/core/self-transfer.ts` follows the resolved subcategory, so a correction to "credit card payment" is excluded like Pluggy's own.
 - **Say when a subcategory total is a lower bound.** When filtering or grouping by a subcategory, report how many rows of the parent group have no subcategory in the range, so "R$ 210 on delivery" never hides 30 food rows Pluggy left at the group level.
-- **Group by subcategory.** Add `subcategory` to the `groupBy` values from [#26](https://github.com/MarcusXavierr/cata-centavo/issues/26).
+- **Group by subcategory.** Add `subcategory` to the `groupBy` values that `summarizeTransactions` and `compareSpending` already share.
 
 The cache column `category_id` keeps its name.
 
