@@ -1,13 +1,12 @@
-import { groupLimit, groupName, groupRows, type GroupBy, type GroupedRows } from "./aggregate.ts";
+import { groupLimit, groupName, groupRows, type CountedTransaction, type GroupBy, type GroupedRows } from "./aggregate.ts";
 import { daysBetween } from "./date.ts";
 import type { GroupState } from "./group-cap.ts";
-import type { DerivedTransaction } from "./transaction.ts";
 
-/** One side of the comparison: the range asked for and the rows the store returned for it. */
+/** One side of the comparison: the range asked for and the rows counted in it. */
 export type ComparePeriod = {
   readonly startDate: string;
   readonly endDate: string;
-  readonly rows: readonly DerivedTransaction[];
+  readonly rows: readonly CountedTransaction[];
 };
 
 /** What one period spent, how many days it covers (both ends included) and the whole-cent daily average. */

@@ -16,6 +16,13 @@ export const GROUP_BY = {
 
 export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
 
+/**
+ * A row as the spending totals read it. A card row counted by bill carries the
+ * month of the bill it landed on, and the month axis groups it there rather
+ * than under its own date (ADR-0010).
+ */
+export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string };
+
 /** The period totals returned by the transaction domain before display labels. */
 export type Aggregate = {
   readonly groups: readonly TransactionGroup[];
@@ -25,7 +32,7 @@ export type Aggregate = {
 };
 
 type Axis = {
-  readonly key: (row: DerivedTransaction) => string | null;
+  readonly key: (row: CountedTransaction) => string | null;
   readonly name: (rows: readonly DerivedTransaction[]) => string | null;
   readonly compare: (left: GroupState, right: GroupState) => number;
   readonly capped: boolean;
@@ -43,7 +50,7 @@ const unnamed = (): null => null;
  */
 const AXES: Readonly<Record<GroupBy, Axis>> = {
   category: { key: (row) => row.category, name: unnamed, compare: byMagnitude, capped: false },
-  month: { key: (row) => row.localDate.slice(0, 7), name: unnamed, compare: byKey, capped: false },
+  month: { key: (row) => row.billMonth ?? row.localDate.slice(0, 7), name: unnamed, compare: byKey, capped: false },
   merchant: { key: (row) => row.descriptionNorm, name: unnamed, compare: bySpending, capped: true },
   counterparty: { key: (row) => row.document, name: latestCounterpartyName, compare: bySpending, capped: true },
   account: { key: (row) => row.accountId, name: unnamed, compare: bySpending, capped: false },
@@ -72,7 +79,7 @@ function classify(row: DerivedTransaction, today: string): Classification {
   return "zero";
 }
 
-export function aggregate(rows: readonly DerivedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): Aggregate {
+export function aggregate(rows: readonly CountedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): Aggregate {
   const { states, ...totals } = groupRows(rows, today, groupBy);
   return { ...totals, groups: capGroups(states, { limit: groupLimit(groupBy), name: AXES[groupBy].name }) };
 }
@@ -86,7 +93,7 @@ export type GroupedRows = {
 };
 
 /** The grouping engine behind `aggregate`, uncapped, so a caller can join two periods before deciding what to fold. */
-export function groupRows(rows: readonly DerivedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): GroupedRows {
+export function groupRows(rows: readonly CountedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): GroupedRows {
   const axis = AXES[groupBy];
   const groups = new Map<string | null, GroupState>();
   const totals = { spentCents: 0, receivedCents: 0, upcomingCents: 0, upcomingCount: 0 };

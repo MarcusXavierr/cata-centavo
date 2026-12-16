@@ -4,15 +4,16 @@ import { z } from "zod";
 
 import type { Account } from "../../core/account.ts";
 import { GROUP_BY } from "../../core/aggregate.ts";
-import { compareSpending, type ComparePeriod } from "../../core/compare-spending.ts";
+import { compareSpending } from "../../core/compare-spending.ts";
 import type { Logger } from "../../core/contracts.ts";
 import { todayIn } from "../../core/date.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
 import type { Source } from "../source.ts";
 import { serializeComparison } from "./compare-spending-format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
+import { cardsByInput, loadCycles, readSpendingPeriod, type SpendingPeriod } from "./spending-period.ts";
 import { currencyError, messageOf, oneCurrency, unavailableRefusal } from "./transaction-guards.ts";
-import { periodInput, toTransactionFilter, transactionFilterFields, validationMessage } from "./transaction-input.ts";
+import { periodInput, transactionFilterFields, validationMessage } from "./transaction-input.ts";
 
 export const COMPARE_SPENDING_DESCRIPTION = `Compares spending between two date ranges, group by group: how much went to each category, merchant, counterparty, month or account in each range, and the difference.
 
@@ -21,12 +22,13 @@ Use this tool when:
 - The user asks whether spending on a category or a merchant went up, by passing \`categories\` or \`search\` with part of the description or a CPF/CNPJ.
 - The user asks which merchants or people are new this period, or which ones they stopped paying, by passing \`groupBy: "merchant"\` or \`"counterparty"\`.
 
-Returns: for each range its dates, how many days it covers (both ends included), what was spent and what was spent per day, so ranges of different length can be compared fairly. Then one group per key (category by default) with \`spentA\`, \`spentB\`, \`change\` (B minus A) and \`changePercent\` against A, largest change first in either direction. Only spending is compared: income, transfers between the user's own accounts and credit card bill payments are left out, the same rule \`summarizeTransactions\` uses for \`spent\`, and the figures match two \`summarizeTransactions\` calls with the same filters. A group that spent nothing in A has \`status: "new"\` and one that spent nothing in B has \`status: "gone"\`; neither carries a percent. Merchants and counterparties stop at the top 20 by change, and the rest are summed into one last group labelled "Outros". The groups' \`spentA\`, \`spentB\` and \`change\` add up to the top-level figures, so never subtract or match groups yourself. Instalments dated in the future are reported separately as \`upcoming\` in their range. \`dataThrough\` states the most recent date each connection has supplied: a range that includes the current month is only complete up to that date.`;
+Returns: for each range its dates, how many days it covers (both ends included), what was spent and what was spent per day, so ranges of different length can be compared fairly. Then one group per key (category by default) with \`spentA\`, \`spentB\`, \`change\` (B minus A) and \`changePercent\` against A, largest change first in either direction. Only spending is compared: income, transfers between the user's own accounts and credit card bill payments are left out, the same rule \`summarizeTransactions\` uses for \`spent\`, and the figures match two \`summarizeTransactions\` calls with the same filters. A group that spent nothing in A has \`status: "new"\` and one that spent nothing in B has \`status: "gone"\`; neither carries a percent. Merchants and counterparties stop at the top 20 by change, and the rest are summed into one last group labelled "Outros". The groups' \`spentA\`, \`spentB\` and \`change\` add up to the top-level figures, so never subtract or match groups yourself. Instalments dated in the future are reported separately as \`upcoming\` in their range. Credit card spending is counted by bill by default (\`cardsBy: "bill"\`): each bill counts in the month most of its days fall in, not in the month it is due, so the bill from 9 Nov to 8 Dec is November's. This only applies to ranges of whole calendar months; pass the full month (e.g. \`2026-12-01\` to \`2026-12-31\`) even when it is still in progress. Each card's bill window is listed under \`cards\` in each period, and the bill still open is marked \`partial\` with \`closesOn\`. Pass \`cardsBy: "date"\` when the user asks literally about purchase dates, such as what was bought between the 1st and the 5th. \`dataThrough\` states the most recent date each connection has supplied: a range that includes the current month is only complete up to that date.`;
 
 const compareSpendingInput = transactionFilterFields.omit({ startDate: true, endDate: true }).extend({
   periodA: periodInput,
   periodB: periodInput,
   groupBy: z.enum(GROUP_BY).optional(),
+  cardsBy: cardsByInput,
 });
 
 type CompareSpendingInput = z.infer<typeof compareSpendingInput>;
@@ -93,13 +95,13 @@ async function execute(deps: ToolDeps, prepared: Extract<Prepared, { ok: true }>
     return currencyError(log, startedAt, loaded.accounts);
   }
 
-  const { periodA, periodB, groupBy = GROUP_BY.category, ...filters } = input;
-  const read = (period: CompareSpendingInput["periodA"]): ComparePeriod => readPeriod(reader, { ...filters, ...period }, loaded.accounts);
+  const groupBy = input.groupBy ?? GROUP_BY.category;
   const today = todayIn(deps.clock);
-  const periods = { periodA: read(periodA), periodB: read(periodB) };
+  const periods = await readPeriods({ deps, prepared, accounts: loaded.accounts, today });
   const comparison = compareSpending({ ...periods, today, groupBy });
   const response = serializeComparison({
     comparison,
+    counting: periods,
     groupBy,
     currency,
     accounts: loaded.accounts,
@@ -110,7 +112,22 @@ async function execute(deps: ToolDeps, prepared: Extract<Prepared, { ok: true }>
   return textResult(response);
 }
 
-/** One period's rows, asked for with exactly the filter `summarizeTransactions` would build for the same range. */
-function readPeriod(reader: TransactionReader, input: Parameters<typeof toTransactionFilter>[0], accounts: readonly Account[]): ComparePeriod {
-  return { startDate: input.startDate, endDate: input.endDate, rows: reader.query(toTransactionFilter(input, accounts)) };
+type ReadPeriodsOptions = {
+  readonly deps: ToolDeps;
+  readonly prepared: Extract<Prepared, { ok: true }>;
+  readonly accounts: readonly Account[];
+  readonly today: string;
+};
+
+/**
+ * Both periods through the reader `summarizeTransactions` uses, so each one
+ * counts its cards exactly as a summary of the same range would. The card
+ * bills are asked for once and shared.
+ */
+async function readPeriods(options: ReadPeriodsOptions): Promise<{ readonly periodA: SpendingPeriod; readonly periodB: SpendingPeriod }> {
+  const { deps, prepared, accounts, today } = options;
+  const { periodA, periodB, cardsBy, ...filters } = prepared.input;
+  const cycles = await loadCycles({ cardsBy, ranges: [periodA, periodB], input: filters, accounts, bank: prepared.source.bank, closingDays: deps.closingDays });
+  const readPeriod = (period: CompareSpendingInput["periodA"]): SpendingPeriod => readSpendingPeriod({ reader: prepared.reader, input: { ...filters, ...period }, accounts, cycles, today });
+  return { periodA: readPeriod(periodA), periodB: readPeriod(periodB) };
 }

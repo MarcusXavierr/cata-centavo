@@ -1,3 +1,4 @@
+import { calendarParts } from "./calendar.ts";
 import type { Clock } from "./contracts.ts";
 
 const SAO_PAULO = new Intl.DateTimeFormat("en-CA", {
@@ -38,11 +39,3 @@ function toEpochDay(date: string): number {
   return Date.UTC(year, month - 1, day) / 86_400_000;
 }
 
-/** The year, month and day of a `YYYY-MM-DD` string, as numbers. */
-export function calendarParts(date: string): { readonly year: number; readonly month: number; readonly day: number } {
-  return {
-    year: Number(date.slice(0, 4)),
-    month: Number(date.slice(5, 7)),
-    day: Number(date.slice(8, 10)),
-  };
-}

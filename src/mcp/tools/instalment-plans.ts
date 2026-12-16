@@ -12,6 +12,7 @@ import type { Source } from "../source.ts";
 import { connectionsToLoad } from "./connections.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { serializeResponse, type CardPlans } from "./instalment-plans-format.ts";
+import { cycleBoundaries } from "./spending-period.ts";
 
 export const LIST_INSTALMENT_PLANS_DESCRIPTION = `Lists credit card purchases still being paid in instalments.
 
@@ -189,23 +190,5 @@ async function plansForCard(options: CardPlansOptions): Promise<CardPlans> {
     today,
   });
   return { account, derivation, openCycle: openCycle?.openCycle ?? null };
-}
-
-
-type CycleBoundaries = {
-  readonly storedDay: number | null;
-  readonly balanceDueDate: string | null;
-};
-
-/**
- * The two nullable edges `identifyOpenCycle` reads for a card: the closing day
- * the caller stored for it, and the bank's own due date for the open balance
- * reduced to the plain `YYYY-MM-DD` day the cycle logic compares against.
- * Either is absent whenever nothing was stored and the bank published nothing.
- */
-function cycleBoundaries(account: Account, closingDays: readonly ClosingDay[]): CycleBoundaries {
-  const storedDay = closingDays.find((entry) => entry.accountId === account.id)?.day ?? null;
-  const balanceDueDate = account.credit?.balanceDueDate?.toISOString().slice(0, 10) ?? null;
-  return { storedDay, balanceDueDate };
 }
 

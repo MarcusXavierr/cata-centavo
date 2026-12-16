@@ -1,7 +1,10 @@
-import type { Aggregate, GroupBy, KeyedGroup, TransactionGroup } from "../../core/aggregate.ts";
+import { GROUP_BY, type Aggregate, type GroupBy, type KeyedGroup, type TransactionGroup } from "../../core/aggregate.ts";
 import type { Account } from "../../core/account.ts";
+import type { CardWindow } from "../../core/bill-attribution.ts";
 import { categoryById } from "../../core/category.ts";
+import { daysBetween } from "../../core/date.ts";
 import { toDecimal } from "../format.ts";
+import type { SpendingPeriod } from "./spending-period.ts";
 
 /** The field each axis names its key with, so a group reads as what it is. */
 export const KEY_FIELDS: Readonly<Record<GroupBy, string>> = {
@@ -32,7 +35,11 @@ export type FormatResponseOptions = {
   readonly currency: string;
   readonly accounts: readonly Account[];
   readonly dataThrough: ReadonlyMap<string, string>;
+  readonly period: CardCounting;
 };
+
+/** How a range counted its card rows. */
+export type CardCounting = Pick<SpendingPeriod, "cardsBy" | "cardsByNote" | "cards">;
 
 /** The `summarizeTransactions` payload: money as decimal strings, every group labelled for a human. */
 export function formatResponse(options: FormatResponseOptions): unknown {
@@ -42,6 +49,7 @@ export function formatResponse(options: FormatResponseOptions): unknown {
     to: range.endDate,
     currency,
     groupBy,
+    ...formatCards(options.period, accounts),
     spent: toDecimal(result.spentCents),
     received: toDecimal(result.receivedCents),
     groups: result.groups.map((group) => formatGroup(group, groupBy, accounts)),
@@ -49,6 +57,27 @@ export function formatResponse(options: FormatResponseOptions): unknown {
     accountsCovered: accounts.length,
     dataThrough: [...options.dataThrough].map(([connectionId, through]) => ({ connectionId, through })),
   };
+}
+
+/** `cardsBy`, the note when bill mode was not applied, and each card's bill window: shared by every tool that totals spending. */
+export function formatCards(period: CardCounting, accounts: readonly Account[]): Readonly<Record<string, unknown>> {
+  let cards: Readonly<Record<string, unknown>> = {};
+  if (period.cards.length > 0) {
+    cards = { cards: period.cards.map((card) => formatCard(card, accounts)) };
+  }
+  return { cardsBy: period.cardsBy, cardsByNote: period.cardsByNote, ...cards };
+}
+
+function formatCard(card: CardWindow, accounts: readonly Account[]): unknown {
+  let billWindow: Readonly<Record<string, unknown>> = {};
+  if (card.from !== null && card.to !== null) {
+    billWindow = { billWindow: { from: card.from, to: card.to, days: daysBetween(card.from, card.to) + 1 } };
+  }
+  let open: Readonly<Record<string, unknown>> = {};
+  if (card.partial) {
+    open = { partial: true, closesOn: card.closesOn };
+  }
+  return { accountId: card.accountId, label: labelOf(GROUP_BY.account, { key: card.accountId, name: null }, accounts), ...billWindow, ...open };
 }
 
 function upcomingField(upcoming: Aggregate["upcoming"]): Readonly<Record<string, unknown>> {

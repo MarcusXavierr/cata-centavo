@@ -134,6 +134,8 @@ export type TransactionFilter = {
   readonly accountIds: readonly string[];
   readonly from: string;
   readonly to: string;
+  /** Accounts among `accountIds` whose rows are returned whatever their date; `from`/`to` bound every other account. */
+  readonly undatedAccountIds?: readonly string[];
   readonly categories?: readonly CategoryFilterValue[];
   readonly minAmountCents?: number;
   readonly maxAmountCents?: number;

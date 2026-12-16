@@ -10,6 +10,7 @@ import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
 import { fakeSource } from "../../fakes/fake-source.ts";
 import { account } from "../../fakes/fake-bank.ts";
+import { BILL_CYCLE_ROWS, cardSpendingDeps, spend } from "../../fakes/card-spending.ts";
 import { derived, tx } from "../../fakes/transaction-builder.ts";
 
 const RANGE = { startDate: "2026-06-01", endDate: "2026-06-30" };
@@ -607,5 +608,178 @@ describe("summarizeTransactions caps merchants and counterparties (AT5)", () => 
     const payload = await getPayload(depsWith({ rows }), { startDate: "2024-07-01", endDate: "2026-06-30", groupBy: "month" });
 
     assert.equal(payload.groups.length, 24);
+  });
+});
+
+type CardPayload = {
+  readonly spent: string;
+  readonly cardsBy: string;
+  readonly cardsByNote?: string;
+  readonly cards?: readonly {
+    readonly accountId: string;
+    readonly label: string;
+    readonly billWindow?: { readonly from: string; readonly to: string; readonly days: number };
+    readonly partial?: true;
+    readonly closesOn?: string;
+  }[];
+  readonly groups: readonly Record<string, unknown>[];
+  readonly upcoming?: { readonly total: string; readonly count: number };
+};
+
+/** Each card's own cycle, a bill too old for getBills, a purchase in early January still on December's open bill, and an instalment due later. */
+const CYCLE_EDGE_ROWS = [
+  ...BILL_CYCLE_ROWS,
+  spend("c2-oct26", "2026-10-26", -4_000, { card: "card-2", billId: "c2-nov" }),
+  spend("c-gone", "2026-08-05", -700, { card: "card-1", billId: "gone" }),
+  spend("c-open", "2027-01-03", -900, { card: "card-1", billId: null }),
+  spend("c-future", "2027-01-10", -1_100, { card: "card-1", billId: null }),
+];
+
+async function cardPayload(deps: ToolDeps, input: Record<string, unknown>): Promise<CardPayload> {
+  const result = await handleSummarizeTransactions(deps, input);
+  assert.notEqual(result.isError, true, textOf(result));
+  return JSON.parse(textOf(result)) as CardPayload;
+}
+
+function spentByMonth(payload: CardPayload): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(payload.groups.map((group) => [group["month"], group["spent"]]));
+}
+
+const MONTHS = {
+  july: { startDate: "2026-07-01", endDate: "2026-07-31" },
+  october: { startDate: "2026-10-01", endDate: "2026-10-31" },
+  november: { startDate: "2026-11-01", endDate: "2026-11-30" },
+  december: { startDate: "2026-12-01", endDate: "2026-12-31" },
+  january: { startDate: "2027-01-01", endDate: "2027-01-31" },
+};
+
+describe("summarizeTransactions counts card spending by bill (#41)", () => {
+  it("counts a December card purchase in November's bill and keeps a December PIX in December", async () => {
+    const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
+
+    const november = await cardPayload(deps, MONTHS.november);
+    const october = await cardPayload(deps, MONTHS.october);
+    const december = await cardPayload(deps, MONTHS.december);
+    const byDate = await cardPayload(deps, { ...MONTHS.november, cardsBy: "date" });
+
+    assert.equal(november.spent, "150.00");
+    assert.equal(november.cardsBy, "bill");
+    assert.deepEqual(november.cards?.[0], {
+      accountId: "card-1",
+      label: "Nubank · Account card-1",
+      billWindow: { from: "2026-11-09", to: "2026-12-08", days: 30 },
+    });
+    assert.equal(october.spent, "30.00");
+    assert.equal(december.spent, "20.00");
+    assert.equal(byDate.spent, "130.00");
+    assert.equal(byDate.cardsBy, "date");
+    assert.equal(byDate.cards, undefined);
+  });
+
+  it("groups a card purchase under its bill's month, and under its own month by date", async () => {
+    const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
+    const quarter = { startDate: "2026-10-01", endDate: "2026-12-31", groupBy: "month" };
+
+    const byBill = await cardPayload(deps, quarter);
+    const byDate = await cardPayload(deps, { ...quarter, cardsBy: "date" });
+    const november = await cardPayload(deps, { ...MONTHS.november, groupBy: "month" });
+
+    assert.deepEqual(spentByMonth(byBill), { "2026-10": "30.00", "2026-11": "150.00", "2026-12": "20.00" });
+    assert.deepEqual(spentByMonth(byDate), { "2026-11": "130.00", "2026-12": "70.00" });
+    assert.deepEqual(spentByMonth(november), { "2026-11": "150.00" });
+  });
+
+  const CYCLE_EDGE_CASES: readonly { readonly name: string; readonly range: { readonly startDate: string; readonly endDate: string }; readonly check: (payload: CardPayload) => void }[] = [
+    {
+      name: "November includes a card closing on the 25th from its own cycle start",
+      range: MONTHS.november,
+      check: (payload) => {
+        assert.equal(payload.spent, "190.00");
+        assert.deepEqual(payload.cards?.find(({ accountId }) => accountId === "card-2")?.billWindow, { from: "2026-10-26", to: "2026-11-25", days: 31 });
+      },
+    },
+    {
+      name: "a row on a bill getBills no longer returns falls back to the closing day",
+      range: MONTHS.july,
+      check: (payload) => {
+        assert.equal(payload.spent, "7.00");
+      },
+    },
+    {
+      name: "the open bill is partial, says when it closes and counts a January purchase that landed on it",
+      range: MONTHS.december,
+      check: (payload) => {
+        assert.equal(payload.spent, "29.00");
+        const card = payload.cards?.find(({ accountId }) => accountId === "card-1");
+        assert.equal(card?.partial, true);
+        assert.equal(card?.closesOn, "2027-01-08");
+        assert.equal(payload.upcoming, undefined);
+      },
+    },
+    {
+      name: "January spends nothing yet, and its future instalment stays in its upcoming",
+      range: MONTHS.january,
+      check: (payload) => {
+        assert.equal(payload.spent, "0.00");
+        assert.deepEqual(payload.upcoming, { total: "-11.00", count: 1 });
+      },
+    },
+  ];
+
+  for (const { name, range, check } of CYCLE_EDGE_CASES) {
+    it(name, async () => {
+      check(await cardPayload(cardSpendingDeps(CYCLE_EDGE_ROWS, "2027-01-06"), range));
+    });
+  }
+
+  it("still applies the filters to card rows dated outside the range", async () => {
+    const payload = await cardPayload(cardSpendingDeps(BILL_CYCLE_ROWS), { ...MONTHS.november, minAmountCents: -6_000 });
+
+    assert.equal(payload.spent, "50.00");
+  });
+
+  it("counts cards by date on a range that is not whole months, says why, and asks the bank for no bills", async () => {
+    const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
+    const range = { startDate: "2026-11-10", endDate: "2026-11-20" };
+
+    const asked = await cardPayload(deps, range);
+    const byDate = await cardPayload(deps, { ...range, cardsBy: "date" });
+
+    assert.equal(asked.cardsBy, "date");
+    assert.match(asked.cardsByNote ?? "", /whole calendar months/u);
+    assert.equal(asked.spent, byDate.spent);
+    assert.deepEqual(deps.bankCalls.filter((call) => call.startsWith("bills:")), []);
+  });
+
+  it("asks each card for its bills once per call", async () => {
+    const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
+
+    await cardPayload(deps, MONTHS.november);
+
+    assert.deepEqual(deps.bankCalls.filter((call) => call.startsWith("bills:")).sort(), ["bills:card-1", "bills:card-2"]);
+  });
+
+  for (const cardsBy of ["invoice", null]) {
+    it(`refuses cardsBy ${JSON.stringify(cardsBy)} before asking for bills`, async () => {
+      const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
+
+      const result = await handleSummarizeTransactions(deps, { ...MONTHS.november, cardsBy });
+
+      assert.equal(result.isError, true);
+      assert.match(textOf(result), /cardsBy/u);
+      assert.deepEqual(deps.bankCalls, []);
+    });
+  }
+
+  it("fails the whole summary when a card's bills cannot be read, and counts by date without asking", async () => {
+    const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
+    const billsDown = { ...deps, source: { ...deps.source, bank: { ...deps.source.bank, getBills: async () => Promise.reject(new Error("bills endpoint down")) } } };
+
+    const byBill = await handleSummarizeTransactions(billsDown, MONTHS.november);
+    const byDate = await cardPayload(billsDown, { ...MONTHS.november, cardsBy: "date" });
+
+    assert.equal(byBill.isError, true);
+    assert.match(textOf(byBill), /^Cannot read transactions: bills endpoint down/u);
+    assert.equal(byDate.spent, "130.00");
   });
 });

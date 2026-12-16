@@ -9,6 +9,7 @@ import { handleCompareSpending } from "../../../src/mcp/tools/compare-spending.t
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { handleSummarizeTransactions } from "../../../src/mcp/tools/transactions.ts";
 import { account } from "../../fakes/fake-bank.ts";
+import { BILL_CYCLE_ROWS, cardSpendingDeps } from "../../fakes/card-spending.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
 import { fakeSource } from "../../fakes/fake-source.ts";
 import { derived, tx } from "../../fakes/transaction-builder.ts";
@@ -66,7 +67,7 @@ type Payload = {
   readonly groups: readonly Record<string, unknown>[];
 };
 
-async function compareOk(deps: Deps, input: Record<string, unknown>): Promise<Payload> {
+async function compareOk(deps: ToolDeps, input: Record<string, unknown>): Promise<Payload> {
   const result = await handleCompareSpending(deps, input);
   assert.notEqual(result.isError, true, textOf(result));
   return JSON.parse(textOf(result)) as Payload;
@@ -162,8 +163,8 @@ describe("compareSpending compares spending only (AT3)", () => {
   it("reports the future instalment as upcoming in its own period only", async () => {
     const payload = await compareOk(depsWith({ rows, clock }), { periodA: OCTOBER, periodB: NOVEMBER });
 
-    assert.deepEqual(payload.periodB, { from: "2026-11-01", to: "2026-11-30", days: 30, spent: "8.00", spentPerDay: "0.27", upcoming: { total: "-15.00", count: 1 } });
-    assert.deepEqual(payload.periodA, { from: "2026-10-01", to: "2026-10-31", days: 31, spent: "38.01", spentPerDay: "1.23" });
+    assert.deepEqual(payload.periodB, { from: "2026-11-01", to: "2026-11-30", days: 30, spent: "8.00", spentPerDay: "0.27", upcoming: { total: "-15.00", count: 1 }, cardsBy: "bill" });
+    assert.deepEqual(payload.periodA, { from: "2026-10-01", to: "2026-10-31", days: 31, spent: "38.01", spentPerDay: "1.23", cardsBy: "bill" });
     assert.equal(payload.change, "-30.01");
     assert.equal(payload.changePercent, "-79.0");
   });
@@ -299,3 +300,96 @@ describe("compareSpending refuses what it cannot answer (AT5)", () => {
     });
   }
 });
+
+describe("compareSpending counts card spending the way summarizeTransactions does, in both modes (#41)", () => {
+  const rows = [
+    ...BILL_CYCLE_ROWS,
+    tx({ id: "bill-payment", accountId: "acc-1", localDate: "2026-11-15", occurredAt: "2026-11-15T15:00:00.000Z", amountCents: -20_000, description: "PAGAMENTO FATURA", descriptionNorm: "PAGAMENTO FATURA", categoryId: "05100000" }),
+  ];
+
+  const BILL_CALLS = { bill: ["bills:card-1", "bills:card-2"], date: [] } as const;
+
+  for (const cardsBy of ["bill", "date"] as const) {
+    it(`equals two summarizeTransactions calls with cardsBy: "${cardsBy}"`, async () => {
+      const deps = cardSpendingDeps(rows);
+
+      const compared = await compareOk(deps, { periodA: OCTOBER, periodB: NOVEMBER, cardsBy });
+      const billCalls = deps.bankCalls.filter((call) => call.startsWith("bills:")).sort();
+      const summaryA = await summarizeOk(deps, { ...OCTOBER, cardsBy });
+      const summaryB = await summarizeOk(deps, { ...NOVEMBER, cardsBy });
+
+      assert.equal(compared.periodA["spent"], summaryA["spent"]);
+      assert.equal(compared.periodB["spent"], summaryB["spent"]);
+      assert.equal(cents(compared.change), cents(summaryB["spent"]) - cents(summaryA["spent"]));
+      assert.equal(compared.periodA["cardsBy"], cardsBy);
+      assert.equal(compared.periodB["cardsBy"], cardsBy);
+      assert.deepEqual(compared.periodB["cards"], summaryB["cards"]);
+      assert.deepEqual(billCalls, BILL_CALLS[cardsBy]);
+    });
+  }
+
+  it("leaves the bill payment out of both periods", async () => {
+    const compared = await compareOk(cardSpendingDeps(rows), { periodA: OCTOBER, periodB: NOVEMBER });
+
+    assert.equal(compared.periodA["spent"], "30.00");
+    assert.equal(compared.periodB["spent"], "150.00");
+  });
+
+  it("groups a card purchase under its bill's month in each period", async () => {
+    const compared = await compareOk(cardSpendingDeps(rows), { periodA: OCTOBER, periodB: NOVEMBER, groupBy: "month" });
+
+    assert.deepEqual(compared.groups.map((group) => [group["month"], group["spentA"], group["spentB"]]).sort(), [
+      ["2026-10", "30.00", "0.00"],
+      ["2026-11", "0.00", "150.00"],
+    ]);
+  });
+
+  const FIRST_DAYS_OF_DECEMBER = { startDate: "2026-12-01", endDate: "2026-12-10" };
+  const MIXED_ORDERS = [
+    { name: "a whole month against a partial range", periodA: NOVEMBER, periodB: FIRST_DAYS_OF_DECEMBER },
+    { name: "a partial range against a whole month", periodA: FIRST_DAYS_OF_DECEMBER, periodB: NOVEMBER },
+  ];
+
+  for (const { name, periodA, periodB } of MIXED_ORDERS) {
+    it(`counts each period the way its own summary does: ${name}`, async () => {
+      const deps = cardSpendingDeps(rows);
+
+      const compared = await compareOk(deps, { periodA, periodB });
+      const billCalls = deps.bankCalls.filter((call) => call.startsWith("bills:")).sort();
+
+      for (const [period, range] of [[compared.periodA, periodA], [compared.periodB, periodB]] as const) {
+        const summary = await summarizeOk(deps, range);
+        assert.equal(period["spent"], summary["spent"]);
+        assert.equal(period["cardsBy"], summary["cardsBy"]);
+        assert.equal(period["cardsByNote"], summary["cardsByNote"]);
+      }
+      assert.deepEqual(billCalls, ["bills:card-1", "bills:card-2"]);
+    });
+  }
+
+  it("refuses an unknown cardsBy before asking for bills", async () => {
+    const deps = cardSpendingDeps(rows);
+
+    const result = await handleCompareSpending(deps, { periodA: OCTOBER, periodB: NOVEMBER, cardsBy: "invoice" });
+
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /cardsBy/u);
+    assert.deepEqual(deps.bankCalls, []);
+  });
+
+  it("fails the whole comparison when a card's bills cannot be read", async () => {
+    const deps = cardSpendingDeps(rows);
+    const billsDown = { ...deps, source: { ...deps.source, bank: { ...deps.source.bank, getBills: async () => Promise.reject(new Error("bills endpoint down")) } } };
+
+    const result = await handleCompareSpending(billsDown, { periodA: OCTOBER, periodB: NOVEMBER });
+
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /^Cannot read transactions: bills endpoint down/u);
+  });
+});
+
+async function summarizeOk(deps: ToolDeps, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const result = await handleSummarizeTransactions(deps, input);
+  assert.notEqual(result.isError, true, textOf(result));
+  return JSON.parse(textOf(result)) as Record<string, unknown>;
+}

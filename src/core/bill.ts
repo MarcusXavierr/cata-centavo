@@ -1,3 +1,5 @@
+import { addMonths, nextDayOfMonth } from "./calendar.ts";
+
 /**
  * A credit card statement as we speak of it. Money in integer cents; dates as
  * `YYYY-MM-DD` taken from the payload's UTC parts, because the connectors send
@@ -35,21 +37,6 @@ export type OpenCycle = {
   readonly source: ClosingDateSource;
 };
 
-const MONTH_LENGTHS: Readonly<Record<number, number>> = {
-  1: 31,
-  2: 28,
-  3: 31,
-  4: 30,
-  5: 31,
-  6: 30,
-  7: 31,
-  8: 31,
-  9: 30,
-  10: 31,
-  11: 30,
-  12: 31,
-};
-
 export function identifyOpenCycle(
   bills: readonly Bill[],
   storedDay: number | null,
@@ -66,7 +53,7 @@ export function identifyOpenCycle(
     }
 
     return {
-      openCycle: followingCycle(cycleOf(latestBill.dueDate)),
+      openCycle: addMonths(cycleOf(latestBill.dueDate), 1),
       source: ClosingDateSource.lastClosed,
     };
   }
@@ -80,7 +67,7 @@ export function identifyOpenCycle(
 
   if (balanceDueDate !== null) {
     return {
-      openCycle: followingCycle(cycleOf(balanceDueDate)),
+      openCycle: addMonths(cycleOf(balanceDueDate), 1),
       source: ClosingDateSource.dueDate,
     };
   }
@@ -136,23 +123,14 @@ function cycleFromStoredDay(storedDay: number, balanceDueDate: string | null, to
   const closingCycle = closingCycleFromStoredDay(storedDay, today);
 
   if (balanceDueDate !== null && dayOf(balanceDueDate) <= storedDay) {
-    return followingCycle(closingCycle);
+    return addMonths(closingCycle, 1);
   }
   return closingCycle;
 }
 
 /** The month the open cycle closes in. A day landing on the closing day closes it. */
 function closingCycleFromStoredDay(storedDay: number, today: string): string {
-  const currentCycle = cycleOf(today);
-  const year = Number(currentCycle.slice(0, 4));
-  const month = Number(currentCycle.slice(5, 7));
-  const closingDay = Math.min(storedDay, daysInMonth(year, month));
-  const closingDate = `${currentCycle}-${String(closingDay).padStart(2, "0")}`;
-
-  if (today >= closingDate) {
-    return followingCycle(currentCycle);
-  }
-  return currentCycle;
+  return cycleOf(nextDayOfMonth(today, storedDay));
 }
 
 function dayOf(date: string): number {
@@ -181,43 +159,11 @@ export function isFutureCycle(billForecastDate: string | null, openCycle: string
  */
 export function closingCycleOf(openCycle: string, closingDay: number, dueDay: number | null): string {
   if (dueDay !== null && dueDay <= closingDay) {
-    return precedingCycle(openCycle);
+    return addMonths(openCycle, -1);
   }
   return openCycle;
 }
 
-function precedingCycle(cycle: string): string {
-  let year = Number(cycle.slice(0, 4));
-  let month = Number(cycle.slice(5, 7)) - 1;
-  if (month === 0) {
-    year -= 1;
-    month = 12;
-  }
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
-}
-
 function cycleOf(date: string): string {
   return date.slice(0, 7);
-}
-
-function followingCycle(cycle: string): string {
-  let year = Number(cycle.slice(0, 4));
-  let month = Number(cycle.slice(5, 7)) + 1;
-  if (month === 13) {
-    year += 1;
-    month = 1;
-  }
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2 && isLeapYear(year)) {
-    return 29;
-  }
-
-  return MONTH_LENGTHS[month] ?? 31;
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
 }
