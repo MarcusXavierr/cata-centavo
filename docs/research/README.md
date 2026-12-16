@@ -6,6 +6,7 @@ External research conducted for this project. Each entry credits the sources it 
 
 | Date | Topic | Triggered by | Informed |
 |---|---|---|---|
+| 2026-12-13 | [New endpoints probe: loans, investment movements, recurring payments, identity, merchant, category coverage](./2026-12-13-new-endpoints-probe.md) | Review of which tools to add next | Issues #26–#31 and the subcategory and budget tickets in `docs/backlog/` |
 | 2026-07-30 | [Investment portfolio API](./2026-07-30-investment-portfolio-api.md) | Dedicated investment-tool brainstorming | Investment-tool design under development |
 
 ## Adding a session
