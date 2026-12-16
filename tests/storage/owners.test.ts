@@ -46,6 +46,16 @@ function freshDb(): DatabaseSync {
 const ownTransfer = tx({ id: "own", amountCents: -50_000, document: OWNER, categoryId: "05000000", paymentMethod: "PIX" });
 
 describe("self-transfers by the owner's CPF (precedence and failure)", () => {
+  it("an own-CPF row resolves to the group with no subcategory, even over a finer Pluggy leaf, and stays out of spent", async () => {
+    const w = world();
+    const leafy = tx({ id: "own-pix", amountCents: -20_000, document: OWNER, categoryId: "05070000", paymentMethod: "PIX" });
+    await w.connect({ identities: { "conn-1": OWNER_IDENTITY } }, [leafy], "2026-12-10T00:00:00.000Z").load(["conn-1"]);
+
+    assert.deepEqual([w.row("own-pix")?.category, w.row("own-pix")?.categorySrc, w.row("own-pix")?.subcategory], ["04000000", "identity", null]);
+    assert.equal(w.row("own-pix")?.categoryId, "05070000");
+    assert.equal(aggregate(w.rows(), TODAY).spentCents, 0);
+  });
+
   it("a manual correction on the row wins over identity and counts as spending again", async () => {
     const w = world();
     await w.connect({ identities: { "conn-1": OWNER_IDENTITY } }, [ownTransfer], "2026-12-10T00:00:00.000Z").load(["conn-1"]);

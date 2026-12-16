@@ -1,25 +1,24 @@
 import type { DerivedTransaction } from "./transaction.ts";
 
+/** Same person transfer, at group level, from any branch. Its subcategories roll up to it. */
+const SELF_TRANSFER_GROUP = "04000000";
+
+/** Credit card payment: excluded while its parent, Transfers, is ordinary spending. */
+const CARD_BILL_PAYMENT = "05100000";
+
 /**
  * Moving money between your own accounts is not spending, and paying a card
  * bill is not spending twice.
  *
- * These are leaves rather than groups because the distinction lives below the
- * 22: `05100000` (credit card payment) is excluded while its parent `05000000`
- * (Transfers) is ordinary spending. They are matched against the *durable*
- * leaf — `DerivedTransaction.categoryId`, which falls back to the snapshot —
- * so the exclusion outlives the enrichment.
+ * The card bill lives below the 22, so it is matched against the resolved
+ * subcategory, the leaf of the branch that decided the category (ADR-0011).
+ * That leaf outlives the enrichment, because the snapshot branch carries the
+ * harvested Pluggy leaf. It also follows the user: a card bill payment
+ * corrected to another category counts as spending again, and a row or a
+ * counterparty corrected to `05100000` is excluded. Same person transfer needs
+ * no leaf: a subcategory always sits under the category it came with, so
+ * `04010000`–`04030000` are excluded by their group.
  */
-const SELF_TRANSFER_LEAVES: ReadonlySet<string> = new Set([
-  "04000000", "04010000", "04020000", "04030000", "05100000",
-]);
-
-/** A manual correction to Same person transfer excludes the row too. */
-const SELF_TRANSFER_GROUP = "04000000";
-
 export function isSelfTransfer(row: DerivedTransaction): boolean {
-  if (row.category === SELF_TRANSFER_GROUP) {
-    return true;
-  }
-  return row.categoryId !== null && SELF_TRANSFER_LEAVES.has(row.categoryId);
+  return row.category === SELF_TRANSFER_GROUP || row.subcategory === CARD_BILL_PAYMENT;
 }

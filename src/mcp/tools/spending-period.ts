@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 import { ACCOUNT_TYPES, type Account } from "../../core/account.ts";
-import type { CountedTransaction } from "../../core/aggregate.ts";
+import type { CountedTransaction, GroupBy } from "../../core/aggregate.ts";
 import { attributeToBills, type CardCycles, type CardWindow } from "../../core/bill-attribution.ts";
 import { isWholeMonthRange } from "../../core/calendar.ts";
 import type { Bank, ClosingDay, ClosingDayStore, TransactionFilter } from "../../core/contracts.ts";
+import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
+import { readSubcategoryGaps } from "./subcategory-gaps.ts";
 import { toTransactionFilter, type TransactionFilterInput } from "./transaction-input.ts";
 
 export const CARDS_BY = { bill: "bill", date: "date" } as const;
@@ -28,6 +30,8 @@ export type SpendingPeriod = Range & {
   readonly cardsByNote: string | null;
   /** Empty unless the applied mode is bill. */
   readonly cards: readonly CardWindow[];
+  /** The `withoutSubcategory` report; `null` when the request neither filters nor groups by a subcategory. */
+  readonly gaps: readonly SubcategoryGap[] | null;
 };
 
 export type CycleLoadOptions = {
@@ -75,26 +79,62 @@ export type SpendingPeriodOptions = {
   /** Null when the requested mode is date. */
   readonly cycles: readonly CardCycles[] | null;
   readonly today: string;
+  /** The axis the caller groups by; only `"subcategory"` changes anything here (the lower-bound report). */
+  readonly groupBy?: GroupBy | undefined;
 };
 
 /**
  * The rows one range spends, read the same way by every tool that totals
  * spending, so `compareSpending` cannot drift from `summarizeTransactions`
  * (ADR-0006). In bill mode a card's rows are read whatever their date and
- * placed on the bill they landed on (ADR-0010).
+ * placed on the bill they landed on (ADR-0010). The subcategory lower bound
+ * (ADR-0011) goes through the same read, so its rows are counted by bill or by
+ * date exactly like the totals it qualifies.
  */
 export function readSpendingPeriod(options: SpendingPeriodOptions): SpendingPeriod {
-  const { reader, input, accounts, cycles, today } = options;
+  const { reader, input, accounts, today } = options;
   const range = { startDate: input.startDate, endDate: input.endDate };
+  const counting = countingOf(range, options.cycles);
+  const read = (filter: TransactionFilter): PeriodRead => readRows({ reader, filter, cycles: counting.cycles, range, today });
   const filter = toTransactionFilter(input, accounts);
+  const { rows, cards } = read(filter);
+  const gaps = readSubcategoryGaps({ reader: { query: (gapFilter) => read(gapFilter).rows }, filter, rows, groupBy: options.groupBy, today });
+  return { ...range, rows, cardsBy: counting.cardsBy, cardsByNote: counting.cardsByNote, cards, gaps };
+}
+
+type Counting = {
+  readonly cardsBy: CardsBy;
+  readonly cardsByNote: string | null;
+  /** Null when card rows count by their own date. */
+  readonly cycles: readonly CardCycles[] | null;
+};
+
+function countingOf(range: Range, cycles: readonly CardCycles[] | null): Counting {
   if (cycles === null) {
-    return { ...range, rows: reader.query(filter), cardsBy: CARDS_BY.date, cardsByNote: null, cards: [] };
+    return { cardsBy: CARDS_BY.date, cardsByNote: null, cycles: null };
   }
   if (!isWholeMonthRange(range.startDate, range.endDate)) {
-    return { ...range, rows: reader.query(filter), cardsBy: CARDS_BY.date, cardsByNote: NOT_WHOLE_MONTHS, cards: [] };
+    return { cardsBy: CARDS_BY.date, cardsByNote: NOT_WHOLE_MONTHS, cycles: null };
   }
-  const attributed = attributeToBills({ rows: reader.query(withUndatedCards(filter, cycles)), cards: cycles, ...range, today });
-  return { ...range, rows: attributed.rows, cardsBy: CARDS_BY.bill, cardsByNote: null, cards: attributed.cards };
+  return { cardsBy: CARDS_BY.bill, cardsByNote: null, cycles };
+}
+
+type PeriodRead = { readonly rows: readonly CountedTransaction[]; readonly cards: readonly CardWindow[] };
+
+type ReadRowsOptions = {
+  readonly reader: Pick<TransactionReader, "query">;
+  readonly filter: TransactionFilter;
+  readonly cycles: readonly CardCycles[] | null;
+  readonly range: Range;
+  readonly today: string;
+};
+
+function readRows(options: ReadRowsOptions): PeriodRead {
+  const { reader, filter, cycles, range, today } = options;
+  if (cycles === null) {
+    return { rows: reader.query(filter), cards: [] };
+  }
+  return attributeToBills({ rows: reader.query(withUndatedCards(filter, cycles)), cards: cycles, ...range, today });
 }
 
 function withUndatedCards(filter: TransactionFilter, cycles: readonly CardCycles[]): TransactionFilter {

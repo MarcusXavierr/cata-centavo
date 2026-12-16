@@ -1,5 +1,5 @@
 import type { Logger } from "../core/contracts.ts";
-import { resolveCategory } from "../core/category-source.ts";
+import { BRANCHES, resolveCategory, type BranchColumns, type DerivedColumns } from "../core/category-source.ts";
 import type { DerivedTransaction, Transaction } from "../core/transaction.ts";
 import { topCategoryFor } from "./harvest.ts";
 
@@ -43,16 +43,17 @@ export function rowToDerived(row: Record<string, unknown>): DerivedTransaction {
   return {
     ...rowToTransaction(row),
     categoryId: nullableString(row["c_leaf"]),
-    ...resolveCategory({
-      override: nullableString(row["c_override"]),
-      counterparty: nullableString(row["c_counterparty"]),
-      identity: nullableString(row["c_identity"]),
-      pluggy: nullableString(row["c_pluggy"]),
-      snapshot: nullableString(row["c_snapshot"]),
-      learned: nullableString(row["c_learned"]),
-      mcc: nullableString(row["c_mcc"]),
-    }),
+    ...resolveCategory(derivedColumns(row)),
   };
+}
+
+/** Each branch's `c_` and `l_` columns, named from the same array the SQL is built from. */
+function derivedColumns(row: Record<string, unknown>): DerivedColumns {
+  const entries = BRANCHES.map((branch): [string, BranchColumns] => [
+    branch,
+    { group: nullableString(row[`c_${branch}`]), leaf: nullableString(row[`l_${branch}`]) },
+  ]);
+  return Object.fromEntries(entries) as DerivedColumns;
 }
 
 export function transactionValues(row: Transaction, log: Logger): readonly (string | number | null)[] {

@@ -3,7 +3,9 @@ import type { Account } from "../../core/account.ts";
 import type { CardWindow } from "../../core/bill-attribution.ts";
 import { categoryById } from "../../core/category.ts";
 import { daysBetween } from "../../core/date.ts";
+import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import { toDecimal } from "../format.ts";
+import { spentGapsField, subcategoryLabel } from "./category-format.ts";
 import type { SpendingPeriod } from "./spending-period.ts";
 
 /** The field each axis names its key with, so a group reads as what it is. */
@@ -13,6 +15,7 @@ export const KEY_FIELDS: Readonly<Record<GroupBy, string>> = {
   merchant: "merchant",
   counterparty: "counterparty",
   account: "accountId",
+  subcategory: "subcategory",
 };
 
 /** Labels read only a group's identity, so a comparison row can be named by the same table. */
@@ -26,6 +29,7 @@ const LABELS: Readonly<Record<GroupBy, LabelOf>> = {
   merchant: keyLabel,
   counterparty: counterpartyLabel,
   account: accountLabel,
+  subcategory: subcategoryLabel,
 };
 
 export type FormatResponseOptions = {
@@ -36,6 +40,8 @@ export type FormatResponseOptions = {
   readonly accounts: readonly Account[];
   readonly dataThrough: ReadonlyMap<string, string>;
   readonly period: CardCounting;
+  /** The lower-bound report; `null` when the request did not filter or group by a subcategory. */
+  readonly gaps: readonly SubcategoryGap[] | null;
 };
 
 /** How a range counted its card rows. */
@@ -53,6 +59,7 @@ export function formatResponse(options: FormatResponseOptions): unknown {
     spent: toDecimal(result.spentCents),
     received: toDecimal(result.receivedCents),
     groups: result.groups.map((group) => formatGroup(group, groupBy, accounts)),
+    withoutSubcategory: spentGapsField(options.gaps),
     ...upcomingField(result.upcoming),
     accountsCovered: accounts.length,
     dataThrough: [...options.dataThrough].map(([connectionId, through]) => ({ connectionId, through })),

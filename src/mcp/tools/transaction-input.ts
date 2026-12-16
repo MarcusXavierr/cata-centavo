@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 import type { Account } from "../../core/account.ts";
-import { isCategoryFilterValue } from "../../core/category.ts";
+import { isCategoryFilterValue } from "../../core/taxonomy.ts";
 import type { TransactionFilter } from "../../core/contracts.ts";
 import { parseSearch } from "../../core/transaction-search.ts";
 
 const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be YYYY-MM-DD");
-const categoryInput = z.string().refine(isCategoryFilterValue, 'must be a known category id, or "none" for uncategorized');
+const categoryInput = z.string().refine(isCategoryFilterValue, 'must be a category id from the tree, or "none" for uncategorized');
 const searchInput = z.string().refine(
   (value) => parseSearch(value) !== null,
   "must contain a word or a CPF/CNPJ once accents, case and legal suffixes like LTDA are set aside",

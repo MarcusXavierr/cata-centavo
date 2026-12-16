@@ -1,7 +1,9 @@
 import type { Account } from "../../core/account.ts";
 import type { GroupBy } from "../../core/aggregate.ts";
 import type { PeriodSpending, SpendingChange, SpendingComparison } from "../../core/compare-spending.ts";
+import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import { toDecimal, toPercent } from "../format.ts";
+import { spentGapsField } from "./category-format.ts";
 import { formatCards, KEY_FIELDS, labelOf, type CardCounting } from "./transactions-format.ts";
 
 export type SerializeComparisonOptions = {
@@ -12,6 +14,8 @@ export type SerializeComparisonOptions = {
   readonly currency: string;
   readonly accounts: readonly Account[];
   readonly dataThrough: ReadonlyMap<string, string>;
+  /** Each period's lower-bound report; `null` when the request did not filter or group by a subcategory. */
+  readonly gaps: { readonly periodA: readonly SubcategoryGap[] | null; readonly periodB: readonly SubcategoryGap[] | null };
 };
 
 /**
@@ -24,8 +28,8 @@ export function serializeComparison(options: SerializeComparisonOptions): unknow
   return {
     groupBy,
     currency: options.currency,
-    periodA: serializePeriod(comparison.periodA, options.counting.periodA, accounts),
-    periodB: serializePeriod(comparison.periodB, options.counting.periodB, accounts),
+    periodA: serializePeriod(comparison.periodA, options.counting.periodA, accounts, options.gaps.periodA),
+    periodB: serializePeriod(comparison.periodB, options.counting.periodB, accounts, options.gaps.periodB),
     change: toDecimal(comparison.changeCents),
     changePercent: percentOf(comparison.changeTenths),
     groups: comparison.changes.map((change) => serializeChange(change, groupBy, accounts)),
@@ -34,7 +38,7 @@ export function serializeComparison(options: SerializeComparisonOptions): unknow
   };
 }
 
-function serializePeriod(period: PeriodSpending, counting: CardCounting, accounts: readonly Account[]): unknown {
+function serializePeriod(period: PeriodSpending, counting: CardCounting, accounts: readonly Account[], gaps: readonly SubcategoryGap[] | null): unknown {
   return {
     from: period.startDate,
     to: period.endDate,
@@ -43,6 +47,7 @@ function serializePeriod(period: PeriodSpending, counting: CardCounting, account
     spentPerDay: toDecimal(period.spentPerDayCents),
     ...upcomingField(period.upcoming),
     ...formatCards(counting, accounts),
+    withoutSubcategory: spentGapsField(gaps),
   };
 }
 

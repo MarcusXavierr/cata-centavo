@@ -11,7 +11,7 @@ import {
   SUMMARIZE_TRANSACTIONS_DESCRIPTION,
 } from "../../../src/mcp/tools/transactions.ts";
 import { GET_BILL_SUMMARY_DESCRIPTION } from "../../../src/mcp/tools/bills.ts";
-import { COMPARE_SPENDING_DESCRIPTION } from "../../../src/mcp/tools/compare-spending.ts";
+import { COMPARE_SPENDING_DESCRIPTION, handleCompareSpending } from "../../../src/mcp/tools/compare-spending.ts";
 
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
@@ -167,10 +167,16 @@ describe("summarizeTransactions", () => {
     assert.equal(result.isError, true);
   });
 
-  it("rejects a leaf category, which is not a filter vocabulary", async () => {
-    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11010000"] });
+  it("rejects a numeric id that is not in the category tree", async () => {
+    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11019999"] });
 
     assert.equal(result.isError, true);
+  });
+
+  it("accepts a subcategory id as a filter", async () => {
+    const result = await handleSummarizeTransactions(depsWith(), { ...RANGE, categories: ["11010000"] });
+
+    assert.notEqual(result.isError, true);
   });
 
   it("rejects an end date before the start date", async () => {
@@ -819,5 +825,123 @@ describe("spending tool descriptions point at stale connections", () => {
 describe("listTransactions explains the identity provenance", () => {
   it("says identity means the counterparty is the user's own CPF", () => {
     assert.match(LIST_TRANSACTIONS_DESCRIPTION, /`identity` means the counterparty is the user's own CPF, so it is a transfer between their own accounts/);
+  });
+});
+
+describe("the subcategory lower bound at the request level", () => {
+  it("asks summarizeTransactions' store for the parent group of a subcategory filter, unpaged", async () => {
+    const deps = depsWith();
+    await handleSummarizeTransactions(deps, { ...RANGE, categories: ["19010000", "11020000"] });
+
+    assert.deepEqual(deps.filters.map((filter) => filter.categories), [["19010000", "11020000"], ["19000000", "11000000"]]);
+    assert.equal(deps.filters[1]?.limit, undefined);
+    assert.equal(deps.filters[1]?.after, undefined);
+    assert.deepEqual({ ...deps.filters[1], categories: undefined }, { ...deps.filters[0], categories: undefined });
+  });
+
+  it("asks for nothing more when the filter names only groups", async () => {
+    const deps = depsWith();
+    await handleSummarizeTransactions(deps, { ...RANGE, categories: ["19000000"] });
+
+    assert.equal(deps.filters.length, 1);
+  });
+
+  it("asks listTransactions' store for the coverage without its page size or cursor", async () => {
+    const deps = depsWith();
+    await handleListTransactions(deps, { ...RANGE, categories: ["11020000"], limit: 5 });
+
+    assert.equal(deps.filters.length, 2);
+    assert.equal(deps.filters[0]?.limit, 6);
+    assert.deepEqual(deps.filters[1]?.categories, ["11000000"]);
+    assert.equal(deps.filters[1]?.limit, undefined);
+    assert.equal(deps.filters[1]?.after, undefined);
+  });
+
+  it("reports an empty withoutSubcategory when the group has no rows without one", async () => {
+    const rows = [tx({ id: "uber", accountId: "acc-1", localDate: "2026-06-10", categoryId: "19010000", amountCents: -3_000 })];
+    const deps = depsWith({ rows });
+    const result = await handleSummarizeTransactions(deps, { ...RANGE, groupBy: "subcategory" });
+    const payload = JSON.parse(textOf(result));
+
+    assert.equal(deps.filters.length, 1, "grouping alone needs no coverage query");
+    assert.deepEqual(payload.withoutSubcategory, []);
+    assert.deepEqual(payload.groups.map((group: { subcategory: string; label: string }) => [group.subcategory, group.label]), [["19010000", "Táxi e transporte privado urbano"]]);
+  });
+});
+
+describe("the subcategory descriptions", () => {
+  for (const [name, description] of [["summarizeTransactions", SUMMARIZE_TRANSACTIONS_DESCRIPTION], ["listTransactions", LIST_TRANSACTIONS_DESCRIPTION]] as const) {
+    it(`${name} explains subcategories and the lower bound`, () => {
+      assert.match(description, /subcategory/u);
+      assert.match(description, /withoutSubcategory/u);
+      assert.doesNotMatch(description, new RegExp(["get", "Transactions"].join(""), "u"));
+    });
+  }
+
+  it("summarizeTransactions offers the subcategory grouping", () => {
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /groupBy: "subcategory"/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /lower bound/u);
+  });
+});
+
+describe("subcategories count card spending by bill like categories do (#41, #44)", () => {
+  const onCard = (id: string, localDate: string, amountCents: number, landed: { readonly billId: string; readonly categoryId: string }) => ({ ...spend(id, localDate, amountCents, { card: "card-1", billId: landed.billId }), categoryId: landed.categoryId });
+  /** November's bill holds a December ride and a December fuel stop; October's holds a November ride; a November PIX is Transportation with no subcategory. */
+  const ROWS = [
+    onCard("c-ride-dec03", "2026-12-03", -5_000, { billId: "nov", categoryId: "19010000" }),
+    onCard("c-fuel-dec04", "2026-12-04", -8_000, { billId: "nov", categoryId: "19000000" }),
+    onCard("c-ride-nov05", "2026-11-05", -3_000, { billId: "oct", categoryId: "19010000" }),
+    { ...spend("pix-nov10", "2026-11-10", -2_000, "checking"), categoryId: "19000000" },
+  ];
+
+  type SubcategoryPayload = CardPayload & { readonly withoutSubcategory?: readonly Record<string, unknown>[] };
+
+  const subcategoryPayload = async (input: Record<string, unknown>): Promise<SubcategoryPayload> => cardPayload(cardSpendingDeps(ROWS), { ...MONTHS.november, ...input }) as Promise<SubcategoryPayload>;
+
+  const bySubcategory = (payload: SubcategoryPayload): readonly unknown[] => payload.groups.map((group) => [group["subcategory"], group["label"], group["spent"]]);
+
+  it("groups by subcategory on the bill a card row landed on, by default", async () => {
+    const payload = await subcategoryPayload({ groupBy: "subcategory" });
+
+    assert.equal(payload.cardsBy, "bill");
+    assert.equal(payload.spent, "150.00");
+    assert.deepEqual(bySubcategory(payload), [
+      ["19000000", "Transporte (sem subcategoria)", "100.00"],
+      ["19010000", "Táxi e transporte privado urbano", "50.00"],
+    ]);
+    assert.deepEqual(payload.withoutSubcategory, [{ category: "19000000", label: "Transporte", count: 2, spent: "100.00" }]);
+  });
+
+  it("groups by subcategory on each row's own date with cardsBy: \"date\"", async () => {
+    const payload = await subcategoryPayload({ groupBy: "subcategory", cardsBy: "date" });
+
+    assert.equal(payload.spent, "50.00");
+    assert.deepEqual(bySubcategory(payload), [
+      ["19010000", "Táxi e transporte privado urbano", "30.00"],
+      ["19000000", "Transporte (sem subcategoria)", "20.00"],
+    ]);
+    assert.deepEqual(payload.withoutSubcategory, [{ category: "19000000", label: "Transporte", count: 1, spent: "20.00" }]);
+  });
+
+  it("reads the lower bound of a subcategory filter by bill too, so a card row dated after the range still counts", async () => {
+    const byBill = await subcategoryPayload({ categories: ["19010000"] });
+    const byDate = await subcategoryPayload({ categories: ["19010000"], cardsBy: "date" });
+
+    assert.equal(byBill.spent, "50.00");
+    assert.deepEqual(byBill.withoutSubcategory, [{ category: "19000000", label: "Transporte", count: 2, spent: "100.00" }]);
+    assert.equal(byDate.spent, "30.00");
+    assert.deepEqual(byDate.withoutSubcategory, [{ category: "19000000", label: "Transporte", count: 1, spent: "20.00" }]);
+  });
+
+  it("gives compareSpending the same lower bound as a summary of each range", async () => {
+    const deps = cardSpendingDeps(ROWS);
+    const compared = await handleCompareSpending(deps, { periodA: MONTHS.october, periodB: MONTHS.november, categories: ["19010000"] });
+    const payload = JSON.parse(textOf(compared)) as { periodA: Record<string, unknown>; periodB: Record<string, unknown> };
+    const october = await cardPayload(deps, { ...MONTHS.october, categories: ["19010000"] }) as SubcategoryPayload;
+    const november = await cardPayload(deps, { ...MONTHS.november, categories: ["19010000"] }) as SubcategoryPayload;
+
+    assert.deepEqual(payload.periodA["withoutSubcategory"], october.withoutSubcategory);
+    assert.deepEqual(payload.periodB["withoutSubcategory"], november.withoutSubcategory);
+    assert.deepEqual(payload.periodB["withoutSubcategory"], [{ category: "19000000", label: "Transporte", count: 2, spent: "100.00" }]);
   });
 });

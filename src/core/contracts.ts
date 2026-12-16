@@ -8,7 +8,7 @@
 
 import type { Account } from "./account.ts";
 import type { Bill } from "./bill.ts";
-import type { CategoryId } from "./category.ts";
+import type { TaxonomyId } from "./taxonomy-tree.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
 import type { InvestmentPosition } from "./investment.ts";
@@ -140,9 +140,9 @@ export type OwnerIdentity = {
 };
 
 
-/** A top-level category id, or the absence of one. */
+/** Any category id in the tree, or the absence of one. */
 
-export type CategoryFilterValue = CategoryId | "none";
+export type CategoryFilterValue = TaxonomyId | "none";
 
 /** What a cached transaction range is filtered by. */
 export type TransactionFilter = {
@@ -186,12 +186,12 @@ export type TransactionStore = {
 
 /** The category writes `data.db` accepts. Both are retroactive by construction. */
 export type CategoryWriter = {
-  setCategory(ids: readonly string[], category: CategoryId): {
+  setCategory(ids: readonly string[], category: TaxonomyId): {
     readonly updated: number;
     readonly unknownIds: readonly string[];
   };
   /** `affected` counts cached rows that now resolve through this document. */
-  setCounterpartyCategory(document: string, category: CategoryId): { readonly affected: number };
+  setCounterpartyCategory(document: string, category: TaxonomyId): { readonly affected: number };
 };
 
 /** A user-provided billing-cycle closing day for one credit card. */

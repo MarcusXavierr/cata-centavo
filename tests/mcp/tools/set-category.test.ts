@@ -31,7 +31,7 @@ describe("setCategory tool", () => {
 
     const res = await handleSetCategory(deps, { transactionIds: ["t1"], category: "not-a-category" });
     assert.equal(res.isError, true);
-    assert.match(textOf(res), /must be a known category id/i);
+    assert.match(textOf(res), /must be a category id from the tree/i);
   });
 
   it("returns configuration problems when source is not ok", async () => {
@@ -84,7 +84,7 @@ describe("setCounterpartyCategory tool", () => {
 
     const res = await handleSetCounterpartyCategory(deps, { document: "12345678000190", category: "bad-cat" });
     assert.equal(res.isError, true);
-    assert.match(textOf(res), /must be a known category id/i);
+    assert.match(textOf(res), /must be a category id from the tree/i);
   });
 
   it("refuses bad document strings", async () => {
@@ -129,3 +129,51 @@ describe("setCounterpartyCategory tool", () => {
   });
 });
 
+describe("corrections at any depth of the tree", () => {
+  function depsWithWriter() {
+    const calls: { readonly kind: string; readonly category: string }[] = [];
+    const writer = fakeWriter({
+      setCategory: (_ids, category) => {
+        calls.push({ kind: "row", category });
+        return { updated: 1, unknownIds: [] };
+      },
+      setCounterpartyCategory: (_document, category) => {
+        calls.push({ kind: "counterparty", category });
+        return { affected: 1 };
+      },
+    });
+    const deps = {
+      source: { ok: true as const, connections: [], bank: {} as never, toFailure: () => ({ kind: "unavailable" as const, message: "" }), reader: {} as never, writer },
+      log: fakeLogger(),
+      reader: null,
+      writer,
+      clock: { now: () => new Date() },
+    };
+    return { deps, calls };
+  }
+
+  it("accepts a subcategory for a row and for a counterparty", async () => {
+    const { deps, calls } = depsWithWriter();
+
+    const row = await handleSetCategory(deps, { transactionIds: ["t1"], category: "19010000" });
+    const counterparty = await handleSetCounterpartyCategory(deps, { document: "12345678000190", category: "19010000" });
+
+    assert.equal(row.isError, undefined);
+    assert.equal(counterparty.isError, undefined);
+    assert.equal(JSON.parse(textOf(counterparty)).category, "19010000");
+    assert.deepEqual(calls, [{ kind: "row", category: "19010000" }, { kind: "counterparty", category: "19010000" }]);
+  });
+
+  for (const category of ["constructor", "toString", "1901"]) {
+    it(`refuses ${JSON.stringify(category)}, which is not a tree id`, async () => {
+      const { deps, calls } = depsWithWriter();
+
+      const row = await handleSetCategory(deps, { transactionIds: ["t1"], category });
+      const counterparty = await handleSetCounterpartyCategory(deps, { document: "12345678000190", category });
+
+      assert.equal(row.isError, true);
+      assert.equal(counterparty.isError, true);
+      assert.deepEqual(calls, []);
+    });
+  }
+});

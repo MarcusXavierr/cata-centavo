@@ -14,3 +14,5 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0008](0008-self-transfers-by-owner-cpf.md) | Recognise self-transfers by the owner's CPF as a derivation branch, storing only the CPF in data.db (refines 0001 §10 and §12.3) | accepted |
 | [0009](0009-one-instalment-identity-for-bills-plans-and-recurrences.md) | One instalment identity for the bill summary, the plan list and recurring payments (refines 0005 and 0001 §14.3) | accepted |
 | [0010](0010-count-card-spending-by-bill.md) | Count credit card spending by the bill it landed on (refines 0006 and 0002) | accepted |
+| [0011](0011-subcategory-from-the-winning-branch.md) | Report the subcategory of the branch that decided the category, and accept any tree id as input (refines 0001 §12.3–§12.4 and 0002) | accepted |
+| [0012](0012-mcc-table-descends-by-strict-majority.md) | Let the MCC table descend to a subcategory only on a strict majority, keeping each code's group (refines 0001 §12.2's MCC amendment) | accepted |

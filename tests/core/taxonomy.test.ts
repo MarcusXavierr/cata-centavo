@@ -2,8 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
 
 import { CATEGORY_IDS, CATEGORIES } from "../../src/core/category.ts";
-import { buildRollup, topCategoryOf, type TaxonomyEntry } from "../../src/core/taxonomy.ts";
-import { TAXONOMY } from "../../src/core/taxonomy-tree.ts";
+import {
+  ancestorsOf,
+  childrenOf,
+  buildRollup,
+  isCategoryFilterValue,
+  isTaxonomyId,
+  taxonomyLabel,
+  topCategoryOf,
+  type RollupEntry,
+} from "../../src/core/taxonomy.ts";
+import { TAXONOMY, type TaxonomyId } from "../../src/core/taxonomy-tree.ts";
 
 describe("the shipped taxonomy", () => {
   it("carries every entry Pluggy served", () => {
@@ -47,7 +56,7 @@ describe("the shipped taxonomy", () => {
   }
 });
 
-const ENTRIES: readonly TaxonomyEntry[] = [
+const ENTRIES: readonly RollupEntry[] = [
   { id: "07000000", parentId: null },
   { id: "07030000", parentId: "07000000" },
   { id: "07030100", parentId: "07030000" },
@@ -119,3 +128,91 @@ test("every top-level category is its own root", () => {
   }
 });
 
+
+describe("the tree's labels", () => {
+  it("gives every entry a Portuguese and an English label", () => {
+    for (const entry of TAXONOMY) {
+      assert.ok(entry.en.length > 0, `${entry.id} has no English label`);
+      assert.ok(entry.pt.length > 0, `${entry.id} has no Portuguese label`);
+    }
+  });
+
+  it("labels the 22 top-level entries exactly as the closed category list does", () => {
+    for (const category of Object.values(CATEGORIES)) {
+      assert.deepEqual(taxonomyLabel(category.id), { pt: category.pt, en: category.en });
+    }
+  });
+
+  it("labels a subcategory in both languages", () => {
+    assert.deepEqual(taxonomyLabel("19010000"), {
+      pt: "Táxi e transporte privado urbano",
+      en: "Taxi and ride-hailing",
+    });
+  });
+
+  it("restores the space Pluggy dropped in the DOC transfer label", () => {
+    assert.equal(taxonomyLabel("05040000").pt, "Transferências - DOC");
+  });
+
+  it("strips the recon table's decoration from a label", () => {
+    assert.deepEqual(taxonomyLabel("02030001"), { pt: "Financiamento imobiliário", en: "Real estate financing" });
+  });
+});
+
+describe("ancestorsOf", () => {
+  const CASES: readonly { readonly id: TaxonomyId; readonly expected: readonly string[] }[] = [
+    { id: "19050001", expected: ["19050001", "19050000", "19000000"] },
+    { id: "200100000", expected: ["200100000", "20000000"] },
+    { id: "02030001", expected: ["02030001", "02000000"] },
+    { id: "11000000", expected: ["11000000"] },
+  ];
+
+  for (const { id, expected } of CASES) {
+    it(`walks ${id} up to its group, itself included`, () => {
+      assert.deepEqual(ancestorsOf(id), expected);
+    });
+  }
+});
+
+describe("childrenOf", () => {
+  it("lists the ids directly below one, in the tree's order", () => {
+    assert.deepEqual(childrenOf("19050000"), ["19050001", "19050002", "19050003", "19050004", "19050005", "19050006"]);
+  });
+
+  it("does not list grandchildren", () => {
+    assert.equal(childrenOf("19000000").includes("19050001"), false);
+    assert.ok(childrenOf("19000000").includes("19050000"));
+  });
+
+  it("lists nothing below a leaf", () => {
+    assert.deepEqual(childrenOf("19010000"), []);
+  });
+});
+
+describe("isTaxonomyId", () => {
+  for (const id of ["19010000", "200100000", "19050001", "11000000"]) {
+    it(`accepts the tree id ${id}`, () => {
+      assert.equal(isTaxonomyId(id), true);
+    });
+  }
+
+  for (const value of ["constructor", "toString", "__proto__", "", "1901", "77770000"]) {
+    it(`rejects ${JSON.stringify(value)}`, () => {
+      assert.equal(isTaxonomyId(value), false);
+    });
+  }
+});
+
+describe("isCategoryFilterValue", () => {
+  for (const value of ["none", "19000000", "11000000"]) {
+    it(`accepts ${value}`, () => {
+      assert.equal(isCategoryFilterValue(value), true);
+    });
+  }
+
+  for (const value of ["constructor", "__proto__", "", "None", "alimentacao"]) {
+    it(`rejects ${JSON.stringify(value)}`, () => {
+      assert.equal(isCategoryFilterValue(value), false);
+    });
+  }
+});

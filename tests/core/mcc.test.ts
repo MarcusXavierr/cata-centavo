@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { CATEGORIES, isCategoryId } from "../../src/core/category.ts";
-import { MCC_CATEGORIES, categoryForMcc } from "../../src/core/mcc.ts";
+import { MCC_CATEGORIES, categoryForMcc, descendByMajority } from "../../src/core/mcc.ts";
+import { topCategoryOf } from "../../src/core/taxonomy.ts";
 
 /** The recon run this table was derived from — see the module docblock. */
 const DERIVATION = { codes: 87, transactions: 1123 };
@@ -86,6 +88,78 @@ describe("categoryForMcc", () => {
   it("answers for every code in the table", () => {
     for (const entry of MCC_CATEGORIES) {
       assert.equal(categoryForMcc(entry.mcc), entry.category, `MCC ${entry.mcc} does not resolve to its own row`);
+    }
+  });
+});
+
+function pairs(counts: Readonly<Record<string, number>>): ReadonlyMap<string, number> {
+  return new Map(Object.entries(counts));
+}
+
+describe("descendByMajority", () => {
+  const CASES: readonly {
+    readonly name: string;
+    readonly counts: Readonly<Record<string, number>>;
+    readonly expected: { readonly subcategory: string; readonly agreeing: number } | null;
+  }[] = [
+    { name: "a unanimous child wins", counts: { "19010000": 192 }, expected: { subcategory: "19010000", agreeing: 192 } },
+    { name: "a tie is not a majority", counts: { "19010000": 5, "19020000": 5 }, expected: null },
+    { name: "rows left at the group count against the child", counts: { "19010000": 6, "19000000": 4 }, expected: { subcategory: "19010000", agreeing: 6 } },
+    { name: "exactly half is not a majority", counts: { "19010000": 5, "19000000": 5 }, expected: null },
+    { name: "the walk goes down to the third level", counts: { "19050001": 7, "19050002": 1 }, expected: { subcategory: "19050001", agreeing: 7 } },
+    { name: "the walk stops where no child holds a majority", counts: { "19050001": 3, "19050002": 3, "19010000": 1 }, expected: { subcategory: "19050000", agreeing: 6 } },
+    { name: "pairs from another group are ignored", counts: { "19010000": 3, "11020000": 50 }, expected: { subcategory: "19010000", agreeing: 3 } },
+    { name: "rows only at the group never descend", counts: { "19000000": 9 }, expected: null },
+    { name: "no samples never descend", counts: {}, expected: null },
+  ];
+
+  for (const { name, counts, expected } of CASES) {
+    it(name, () => {
+      assert.deepEqual(descendByMajority(CATEGORIES.transportation.id, pairs(counts)), expected);
+    });
+  }
+
+  it("ignores an id the tree does not know", () => {
+    assert.deepEqual(descendByMajority(CATEGORIES.transportation.id, pairs({ "19010000": 2, "77770000": 5 })), { subcategory: "19010000", agreeing: 2 });
+  });
+});
+
+/** The probe's committed pair counts: `{ mcc: { categoryId: count } }`, nothing else. */
+const COMMITTED_PAIRS = JSON.parse(
+  readFileSync(new URL("../../docs/research/2026-12-15-mcc-category-pairs.json", import.meta.url), "utf8"),
+) as Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+describe("the MCC table's subcategories", () => {
+  it("are exactly what the strict-majority rule derives from the committed pair counts", () => {
+    for (const entry of MCC_CATEGORIES) {
+      const descent = descendByMajority(entry.category, pairs(COMMITTED_PAIRS[String(entry.mcc)] ?? {}));
+      assert.deepEqual(
+        { subcategory: entry.subcategory ?? null, agreeing: entry.subcategoryAgreeing ?? null },
+        { subcategory: descent?.subcategory ?? null, agreeing: descent?.agreeing ?? null },
+        `MCC ${entry.mcc} drifted from the committed evidence`,
+      );
+    }
+  });
+
+  it("never move a code out of its group", () => {
+    for (const entry of MCC_CATEGORIES) {
+      if (entry.subcategory !== undefined) {
+        assert.equal(topCategoryOf(entry.subcategory), entry.category, `MCC ${entry.mcc} descends outside its group`);
+      }
+    }
+  });
+
+  it("send a ride-hailing code to Taxi and ride-hailing", () => {
+    assert.equal(MCC_CATEGORIES.find((entry) => entry.mcc === 4121)?.subcategory, "19010000");
+  });
+
+  it("hold only digit keys and integer counts in the committed evidence", () => {
+    for (const [mcc, byCategory] of Object.entries(COMMITTED_PAIRS)) {
+      assert.match(mcc, /^\d+$/u);
+      for (const [categoryId, count] of Object.entries(byCategory)) {
+        assert.match(categoryId, /^\d+$/u);
+        assert.equal(Number.isInteger(count), true);
+      }
     }
   });
 });

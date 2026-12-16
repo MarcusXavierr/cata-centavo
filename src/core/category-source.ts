@@ -1,4 +1,5 @@
 import type { CategoryId } from "./category.ts";
+import type { TaxonomyId } from "./taxonomy-tree.ts";
 
 /**
  * The derivation, in precedence order. This array is the single source of
@@ -32,19 +33,35 @@ const REPORTED: Readonly<Record<Branch, CategorySource>> = {
   mcc: "mcc",
 };
 
-export type DerivedColumns = Readonly<Record<Branch, string | null>>;
+/** What one branch knows about a row: its group, and the finest id below it when it knows one. */
+export type BranchColumns = { readonly group: string | null; readonly leaf: string | null };
+
+export type DerivedColumns = Readonly<Record<Branch, BranchColumns>>;
 
 export type ResolvedCategory = {
   readonly category: CategoryId | null;
   readonly categorySrc: CategorySource | null;
+  /** The winning branch's leaf when it sits below the group; `null` otherwise. */
+  readonly subcategory: TaxonomyId | null;
 };
 
+/**
+ * The first branch with a group decides the category, and the subcategory comes
+ * from that same branch: a leaf another branch knows never leaks in.
+ */
 export function resolveCategory(columns: DerivedColumns): ResolvedCategory {
   for (const branch of BRANCHES) {
-    const value = columns[branch];
-    if (value !== null) {
-      return { category: value as CategoryId, categorySrc: REPORTED[branch] };
+    const { group, leaf } = columns[branch];
+    if (group !== null) {
+      return { category: group as CategoryId, categorySrc: REPORTED[branch], subcategory: subcategoryOf(group, leaf) };
     }
   }
-  return { category: null, categorySrc: null };
+  return { category: null, categorySrc: null, subcategory: null };
+}
+
+function subcategoryOf(group: string, leaf: string | null): TaxonomyId | null {
+  if (leaf === group) {
+    return null;
+  }
+  return leaf as TaxonomyId | null;
 }

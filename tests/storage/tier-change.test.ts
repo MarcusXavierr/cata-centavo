@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { aggregate } from "../../src/core/aggregate.ts";
+import { coverageGroups, subcategoryGaps } from "../../src/core/subcategory-coverage.ts";
 import type { TransactionFilter } from "../../src/core/contracts.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
 import { openDatabases } from "../../src/storage/db.ts";
@@ -147,6 +148,40 @@ describe("the tier change", () => {
 
       assert.equal(row?.category, null);
       assert.equal(row?.categorySrc, null);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("resolves a card ride-hailing charge to the ride-hailing subcategory through the MCC table once Pluggy goes quiet", () => {
+    const { store, cleanup } = setupStore();
+    try {
+      walk(store, ENRICHED, "1");
+      const newRide = tx({ id: "card-ride-2", accountId: "acc-card", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-07-22", amountCents: -1_800, categoryId: null, mcc: "4121" });
+      walk(store, [...BARE, newRide], "2");
+
+      const byId = new Map(store.query(WIDE).map((row) => [row.id, row]));
+      assert.equal(byId.get("card-ride-2")?.category, "19000000");
+      assert.equal(byId.get("card-ride-2")?.categorySrc, "mcc");
+      assert.equal(byId.get("card-ride-2")?.subcategory, "19010000");
+      assert.equal(byId.get("card-ride")?.categorySrc, "pluggy");
+      assert.equal(byId.get("card-ride")?.subcategory, "19010000");
+      assert.deepEqual(store.query({ ...WIDE, categories: ["19010000"] }).map((row) => row.id), ["card-ride-2", "card-ride"]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reports the parent's rows without a subcategory under a subcategory filter once Pluggy goes quiet", () => {
+    const { store, cleanup } = setupStore();
+    try {
+      const transport = tx({ id: "bank-transport", accountId: "acc-bank", localDate: "2026-06-09", amountCents: -6_400, categoryId: "19000000", document: null, mcc: null });
+      walk(store, [...ENRICHED, transport], "1");
+      walk(store, [...BARE, { ...transport, categoryId: null }], "2");
+
+      const coverage = store.query({ ...WIDE, categories: coverageGroups(["19010000"]) });
+
+      assert.deepEqual(subcategoryGaps(coverage, TODAY), [{ category: "19000000", count: 1, spentCents: 6_400 }]);
     } finally {
       cleanup();
     }

@@ -5,7 +5,7 @@ import type { Account } from "../../../src/core/account.ts";
 import type { Clock, TransactionFilter } from "../../../src/core/contracts.ts";
 import type { Transaction } from "../../../src/core/transaction.ts";
 import type { TransactionReader } from "../../../src/core/transactions.ts";
-import { handleCompareSpending } from "../../../src/mcp/tools/compare-spending.ts";
+import { COMPARE_SPENDING_DESCRIPTION, handleCompareSpending } from "../../../src/mcp/tools/compare-spending.ts";
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { handleSummarizeTransactions } from "../../../src/mcp/tools/transactions.ts";
 import { account } from "../../fakes/fake-bank.ts";
@@ -393,3 +393,38 @@ async function summarizeOk(deps: ToolDeps, input: Record<string, unknown>): Prom
   assert.notEqual(result.isError, true, textOf(result));
   return JSON.parse(textOf(result)) as Record<string, unknown>;
 }
+
+describe("compareSpending reports the subcategory lower bound per period", () => {
+  it("asks each period for the parent group of a subcategory filter", async () => {
+    const deps = depsWith();
+    await compareOk(deps, { periodA: OCTOBER, periodB: NOVEMBER, categories: ["19010000"] });
+
+    assert.deepEqual(deps.filters.map(({ from, categories }) => [from, categories]), [
+      ["2026-10-01", ["19010000"]],
+      ["2026-10-01", ["19000000"]],
+      ["2026-11-01", ["19010000"]],
+      ["2026-11-01", ["19000000"]],
+    ]);
+  });
+
+  it("lists, inside each period, the group rows that have no subcategory", async () => {
+    const rows = [
+      purchase("uber", "2026-11-10", -3_000, { categoryId: "19010000" }),
+      purchase("fuel", "2026-11-11", -8_000, { categoryId: "19000000" }),
+    ];
+    const payload = await compareOk(depsWith({ rows }), { periodA: OCTOBER, periodB: NOVEMBER, groupBy: "subcategory" });
+
+    assert.deepEqual(payload.periodA["withoutSubcategory"], []);
+    assert.deepEqual(payload.periodB["withoutSubcategory"], [{ category: "19000000", label: "Transporte", count: 1, spent: "80.00" }]);
+    assert.deepEqual(payload.groups.map((group) => [group["subcategory"], group["label"]]), [
+      ["19000000", "Transporte (sem subcategoria)"],
+      ["19010000", "Táxi e transporte privado urbano"],
+    ]);
+  });
+
+  it("explains subcategories and the lower bound in its description", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /groupBy: "subcategory"/u);
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /withoutSubcategory/u);
+    assert.doesNotMatch(COMPARE_SPENDING_DESCRIPTION, new RegExp(["get", "Transactions"].join(""), "u"));
+  });
+});

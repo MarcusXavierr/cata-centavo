@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { DerivedTransaction } from "../../core/transaction.ts";
 import { toDecimal } from "../format.ts";
+import { subcategoryField } from "./category-format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 
 const getTransactionDetailsInput = z.object({
@@ -22,7 +23,7 @@ Use this tool when:
 - You need the counterparty, payment, instalment or card metadata behind a transaction.
 - An aggregate sample id or a listed row identifies the transaction to inspect.
 
-Returns: Our transaction fields with money as decimal strings. The request is capped at 20 ids, and unknown ids are reported as an error.`;
+Returns: Our transaction fields with money as decimal strings. Each row carries \`subcategory\` (\`id\` plus \`label\` in Portuguese and English) when the category source gave something more specific than the group; the key is omitted when there is none. The request is capped at 20 ids, and unknown ids are reported as an error.`;
 
 export function registerGetTransactionDetails(server: McpServer, deps: ToolDeps): void {
   server.registerTool(
@@ -116,6 +117,7 @@ function formatDetail(row: DerivedTransaction): unknown {
     original: formatOriginal(row),
     category: row.category,
     categorySrc: row.categorySrc,
+    subcategory: subcategoryField(row.subcategory),
     categoryId: row.categoryId,
     counterparty: formatCounterparty(row),
     paymentMethod: row.paymentMethod,

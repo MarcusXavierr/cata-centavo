@@ -15,17 +15,18 @@ import { formatResponse } from "./transactions-format.ts";
 
 export { handleListTransactions, registerListTransactions, LIST_TRANSACTIONS_DESCRIPTION } from "./list-transactions.ts";
 
-export const SUMMARIZE_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category, month, merchant, counterparty or account.
+export const SUMMARIZE_TRANSACTIONS_DESCRIPTION = `Totals spending and income over a date range, grouped by category, subcategory, month, merchant, counterparty or account.
 
 Use this tool when:
 - You need to know how much was spent in a period, overall or in one category.
 - You need to know how much went to one merchant or person, by passing \`search\` with part of the description or a CPF/CNPJ.
 - You need month-by-month evolution, by passing \`groupBy: "month"\`.
 - You need to know where the money goes or comes from, by passing \`groupBy: "merchant"\`, \`"counterparty"\` or \`"account"\`.
+- You need spending by subcategory (delivery, ride-hailing, streaming), by passing \`groupBy: "subcategory"\`, which also lists the subcategory ids you can filter on.
 - You need transaction ids to look at individual rows afterwards.
 - You need to know how much is still uncategorized, by passing \`categories: ["none"]\`.
 
-Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. Credit card spending is counted by bill by default (\`cardsBy: "bill"\`): each bill counts in the month most of its days fall in, not in the month it is due, so the bill from 9 Nov to 8 Dec is November's. This only applies to ranges of whole calendar months; pass the full month (e.g. \`2026-12-01\` to \`2026-12-31\`) even when it is still in progress. Each card's bill window is listed under \`cards\`, and the bill still open is marked \`partial\` with \`closesOn\`. Pass \`cardsBy: "date"\` when the user asks literally about purchase dates, such as what was bought between the 1st and the 5th. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks. If a connection's \`dataThrough\` ends before the period you asked about, or \`listSources\` reports it as stale, say so in the answer: that bank's days after \`dataThrough\` are missing from these totals.`;
+Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. \`categories\` accepts any category id: a group such as \`19000000\` (Transportation) matches everything under it, and a subcategory such as \`19010000\` (Taxi and ride-hailing) matches only that. With \`groupBy: "subcategory"\` each group is a subcategory, and the rows of a group that have no subcategory form one group per parent labelled "(sem subcategoria)", so the groups still add up. When you filter or group by a subcategory, \`withoutSubcategory\` lists, per parent group, how many rows and how much spending have no subcategory in the range. A subcategory total is then a lower bound, so say so. An empty list means nothing is missing. Credit card spending is counted by bill by default (\`cardsBy: "bill"\`): each bill counts in the month most of its days fall in, not in the month it is due, so the bill from 9 Nov to 8 Dec is November's. This only applies to ranges of whole calendar months; pass the full month (e.g. \`2026-12-01\` to \`2026-12-31\`) even when it is still in progress. Each card's bill window is listed under \`cards\`, and the bill still open is marked \`partial\` with \`closesOn\`. Pass \`cardsBy: "date"\` when the user asks literally about purchase dates, such as what was bought between the 1st and the 5th. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks. If a connection's \`dataThrough\` ends before the period you asked about, or \`listSources\` reports it as stale, say so in the answer: that bank's days after \`dataThrough\` are missing from these totals.`;
 
 const summarizeTransactionsInput = transactionFilterFields.extend({
   groupBy: z.enum(GROUP_BY).optional(),
@@ -97,6 +98,7 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
       accounts: loaded.accounts,
       dataThrough: reader.dataThrough(loaded.accounts.map((account) => account.id), today),
       period,
+      gaps: period.gaps,
     });
 
     log.info({ durationMs: Date.now() - startedAt, outcome: "ok", rows: period.rows.length }, "summarizeTransactions finished");
@@ -119,7 +121,7 @@ type ReadPeriodOptions = {
 async function readPeriod(options: ReadPeriodOptions): Promise<SpendingPeriod> {
   const { source, reader, input, accounts, closingDays, today } = options;
   const cycles = await loadCycles({ cardsBy: input.cardsBy, ranges: [input], input, accounts, bank: source.bank, closingDays });
-  return readSpendingPeriod({ reader, input, accounts, cycles, today });
+  return readSpendingPeriod({ reader, input, accounts, cycles, today, groupBy: input.groupBy });
 }
 
 function groupByOf(input: SummarizeTransactionsInput): GroupBy {

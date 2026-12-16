@@ -123,8 +123,13 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 
 Money you move between your own accounts is not spending, so it stays out of the totals. The server asks Pluggy for each connection's owner and keeps one thing from the answer: your CPF, stored in `data.db`. Name, email, address and the rest are dropped before they reach the disk. A PIX whose other side is that CPF is filed as a transfer to yourself, whichever bank it shows up in. If you correct one of those rows by hand, your correction wins.
 
+Below the 22 groups, Pluggy often sends something finer, such as "Delivery de alimentos" under Food and drinks or "Táxi e transporte privado urbano" under Transportation. Those subcategories show up next to the group on every transaction, and you can filter on them, group by them and correct a transaction to one. When Pluggy goes quiet, the merchant-code fallback also reaches a subcategory, but only for codes where the evidence clearly agrees. A subcategory total can miss rows Pluggy left at the group level, and the tools say how many when that happens.
+
+One side effect on what counts as spending: a credit card bill payment you recategorize counts as spending again, and anything you correct to "Pagamento de cartão de crédito" is left out, the same as a bill payment Pluggy recognized.
+
 ## What it cannot see
 
+- Pluggy leaves somewhere between a fifth and a half of the rows each month without a subcategory, and categories learned from your own CNPJs stay at the group level. A total for one subcategory is therefore a floor, not the full figure.
 - A bank linked in MeuPluggy whose UUID never reached `PLUGGY_ITEM_IDS` is invisible to this server. No endpoint lists the items on a Pluggy account, so this cannot be fixed in software. Compare `doctor`'s list against the banks you know you linked.
 - Freshness is Pluggy's schedule, not this server's. There is no "sync now": on-demand refresh is refused outright. One of the author's own three connections went three days without syncing while still reporting itself up to date, with nothing in the response explaining why. `listSources` and `doctor` flag a connection that has not synced for 7 days, whatever status it reports.
 - A transfer to one of your own accounts is only recognised when the other side arrives with your CPF on it. Some banks send no counterparty document at all, and account numbers are not compared, so those transfers count as ordinary spending and income unless the bank's own category already says otherwise.
@@ -142,7 +147,7 @@ Money you move between your own accounts is not spending, so it stays out of the
 - `getBalanceByAccount`: the current figures and details for one account.
 
 **Spending**
-- `summarizeTransactions`: totals spending and income over a date range, grouped by category, month, merchant, counterparty or account. Every group reports what was spent and received in it.
+- `summarizeTransactions`: totals spending and income over a date range, grouped by category, subcategory, month, merchant, counterparty or account. Every group reports what was spent and received in it.
 - `compareSpending`: what changed between two periods, group by group: spending in each, the difference, which merchants are new or gone, and the days each period covers.
 - `listTransactions`: individual transactions over a date range, paged.
 - Both take an optional `search`: part of a description (accents and case don't matter) or a CPF/CNPJ.

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { TaxonomyEntry } from "../core/taxonomy.ts";
+import type { RollupEntry } from "../core/taxonomy.ts";
 
 /**
  * The raw bodies we read from Pluggy, described rather than assumed.
@@ -232,7 +232,7 @@ export const CATEGORY_PAGE = z.object({
 type CategoryPage = z.infer<typeof CATEGORY_PAGE>;
 
 /** Reduces the one supported category page into the pure core taxonomy shape. */
-export function parseCategoryPage(page: CategoryPage): readonly TaxonomyEntry[] {
+export function parseCategoryPage(page: CategoryPage): readonly RollupEntry[] {
   if (page.totalPages !== 1) {
     throw new Error(`Categories totalPages is ${page.totalPages}; expected one complete page`);
   }

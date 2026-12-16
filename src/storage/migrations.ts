@@ -1,4 +1,6 @@
 import { MCC_CATEGORIES } from "../core/mcc.ts";
+import { ancestorsOf, topCategoryOf } from "../core/taxonomy.ts";
+import { TAXONOMY } from "../core/taxonomy-tree.ts";
 
 export type Migration = {
   readonly to: number;
@@ -18,6 +20,33 @@ function seedMccCategories(): string {
 }
 
 /**
+ * The category tree as two lookup tables, generated from `core/taxonomy-tree.ts`
+ * like the MCC seed: `category_rollup` maps every id to its group, so a
+ * correction stored at any depth still yields one of the 22, and
+ * `category_ancestors` holds every id with itself and each ancestor, so a filter
+ * on an id matches everything below it in SQL, ahead of `LIMIT`.
+ */
+function seedCategoryTree(): string {
+  const rollup = TAXONOMY.map((entry) => `INSERT INTO category_rollup (id, top_id) VALUES ('${entry.id}', '${String(topCategoryOf(entry.id))}');`);
+  const ancestors = TAXONOMY.flatMap((entry) =>
+    ancestorsOf(entry.id).map((ancestor) => `INSERT INTO category_ancestors (id, ancestor_id) VALUES ('${entry.id}', '${ancestor}');`),
+  );
+  return [...rollup, ...ancestors].join("\n");
+}
+
+/** The MCC rows that descend to a subcategory, as updates over the `to: 2` seed. */
+function seedMccSubcategories(): string {
+  return MCC_CATEGORIES
+    .flatMap((row) => {
+      if (row.subcategory === undefined) {
+        return [];
+      }
+      return [`UPDATE mcc_categories SET subcategory = '${row.subcategory}', subcategory_agreeing = ${String(row.subcategoryAgreeing)} WHERE mcc = '${row.mcc}';`];
+    })
+    .join("\n");
+}
+
+/**
  * Droppable: any mismatch is resolved by refetching from Pluggy (§10).
  *
  * **Bump `to` when the description normalizer changes.** `description_norm` is
@@ -28,6 +57,10 @@ function seedMccCategories(): string {
  * **Bump `to` when the mapper changes what an existing column means.** A cached
  * row keeps the old meaning until it is refetched, and only a rebuild refetches
  * an account whose `lastUpdatedAt` has not moved.
+ *
+ * **Bump `to` when a seeded constant changes** (the taxonomy, the MCC table):
+ * the seeds read the constants as they are when the migrations run, so only a
+ * rebuild puts a changed table into an existing cache.
  *
  * Under `rebuild`, `apply` replays every entry from 0 against a dropped file,
  * so a future `{to: 2}` is an additional statement rather than an `ALTER` — a
@@ -96,6 +129,25 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
     to: 4,
     up: `
       -- document changed meaning for credits (payer, not receiver): rebuild
+    `,
+  },
+  {
+    to: 5,
+    up: `
+      CREATE TABLE category_rollup (
+        id TEXT PRIMARY KEY,
+        top_id TEXT NOT NULL
+      ) WITHOUT ROWID;
+      CREATE TABLE category_ancestors (
+        id TEXT NOT NULL,
+        ancestor_id TEXT NOT NULL,
+        PRIMARY KEY (id, ancestor_id)
+      ) WITHOUT ROWID;
+      ${seedCategoryTree()}
+
+      ALTER TABLE mcc_categories ADD COLUMN subcategory TEXT;
+      ALTER TABLE mcc_categories ADD COLUMN subcategory_agreeing INTEGER;
+      ${seedMccSubcategories()}
     `,
   },
 ];
