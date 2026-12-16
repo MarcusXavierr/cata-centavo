@@ -194,7 +194,7 @@ describe("MCP server", () => {
       transactions: {
         "acc-1": [pix("own-out", "acc-1", -50_000, "12345678909")],
         "acc-1b": [pix("third-party", "acc-1b", -10_000, "98765432100")],
-        "acc-2": [pix("own-in", "acc-2", 50_000, "12345678909")],
+        "acc-2": [pix("own-in", "acc-2", 50_000, "12345678909"), { ...pix("own-pix-leaf", "acc-2", -20_000, "12345678909"), categoryId: "05070000" }],
       },
     });
     const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
@@ -216,8 +216,9 @@ describe("MCP server", () => {
     assert.equal(totals.spent, "100.00");
     assert.equal(totals.received, "0.00");
     const byId = new Map(listed.transactions.map((row: { id: string }) => [row.id, row]));
-    for (const id of ["own-out", "own-in"]) {
+    for (const id of ["own-out", "own-in", "own-pix-leaf"]) {
       assert.deepEqual(pick(byId.get(id)), { category: "04000000", categorySrc: "identity" }, id);
+      assert.equal("subcategory" in (byId.get(id) as object), false, `${id}: the identity branch carries no subcategory, whatever Pluggy's leaf`);
     }
     assert.equal((byId.get("third-party") as { categorySrc: string }).categorySrc, "pluggy");
     assert.equal(source.bank.calls.filter((entry) => entry === "identity:conn-1").length, 1);
