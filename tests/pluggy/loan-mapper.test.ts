@@ -23,4 +23,26 @@ describe("toLoan", () => {
 
     assert.equal(toLoan(row, connection("conn-1")).contractDueDate, "2027-04-11");
   });
+
+  for (const kind of ["constructor", "toString", "hasOwnProperty", "__proto__"]) {
+    it(`rejects ${JSON.stringify(kind)} as an unrecognised loan kind`, () => {
+      const row = LOAN.parse(loanRow(ACTIVE_LOAN, { kind }));
+
+      assert.throws(() => toLoan(row, connection("conn-1")), (error: unknown) => {
+        assert.ok(error instanceof ResponseShapeError);
+        assert.ok(error.message.includes(`unrecognised loan kind: ${kind}`), error.message);
+        return true;
+      });
+    });
+  }
+
+  it("rejects an inherited property name as a loan kind even when the product type says overdraft", () => {
+    const row = LOAN.parse(loanRow(ACTIVE_LOAN, { type: "CHEQUE_ESPECIAL", kind: "constructor" }));
+
+    assert.throws(() => toLoan(row, connection("conn-1")), (error: unknown) => {
+      assert.ok(error instanceof ResponseShapeError);
+      assert.ok(error.message.includes("unrecognised loan kind: constructor"), error.message);
+      return true;
+    });
+  });
 });
