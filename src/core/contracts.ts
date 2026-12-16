@@ -13,6 +13,7 @@ import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
 import type { InvestmentPosition } from "./investment.ts";
 import type { LoanContract } from "./loan.ts";
+import type { InvestmentHistory } from "./investment-movement.ts";
 
 
 
@@ -122,6 +123,8 @@ export type Bank = {
   getInvestments(connectionId: string): Promise<readonly InvestmentPosition[]>;
   /** Every loan, financing and overdraft contract on one connection, settled ones included. */
   getLoans(connectionId: string): Promise<readonly LoanContract[]>;
+  /** Every position on one connection, fully withdrawn ones included, with its whole movement history (ADR 0007). */
+  getInvestmentHistory(connectionId: string): Promise<readonly InvestmentHistory[]>;
   /** The connection owner's document, `null` when the bank publishes no identity. */
   getIdentity(connectionId: string): Promise<OwnerIdentity | null>;
 };

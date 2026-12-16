@@ -11,6 +11,21 @@ import { normalizeDescription } from "../../src/core/description.ts";
 import { fakeSource } from "../fakes/fake-source.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
 import { ACTIVE_LOAN, loanRequests, OVERDRAFT, pluggyLoanSource, SETTLED_LOAN } from "../fakes/pluggy-loans.ts";
+import {
+  HELD_CDB,
+  HELD_CDB_BUY,
+  HELD_CDB_SELL,
+  HELD_FUND,
+  HELD_FUND_BUY,
+  HELD_STOCK,
+  investmentHistory,
+  investmentTransactionRequests,
+  pluggyInvestmentSource,
+  WITHDRAWN_CDB,
+  WITHDRAWN_CDB_BUY,
+  WITHDRAWN_CDB_SELL,
+  WITHDRAWN_TREASURY,
+} from "../fakes/pluggy-investments.ts";
 import { createServer } from "../../src/mcp/server.ts";
 
 describe("MCP server", () => {
@@ -38,6 +53,7 @@ describe("MCP server", () => {
       "getTransactionDetails",
       "getInvestments",
       "getLoans",
+      "listInvestmentTransactions",
       "setCategory",
       "setCounterpartyCategory",
       "listClosingDays",
@@ -256,6 +272,83 @@ describe("MCP server", () => {
       ],
       totals: [{ currency: "BRL", outstanding: "1234.57" }],
       totalContracts: 1,
+      unavailable: [],
+    });
+
+    await client.close();
+    await server.close();
+  });
+
+  it("invokes listInvestmentTransactions through the assembled server and the real Pluggy client", async () => {
+    const { source, fetch } = pluggyInvestmentSource({ "conn-1": investmentHistory() });
+    const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    const result = await client.callTool({ name: "listInvestmentTransactions", arguments: {} });
+    const content = (result.content as { type: "text"; text: string }[])[0];
+    assert.ok(content !== undefined);
+
+    assert.equal(result.isError, undefined, content.text);
+    assert.deepEqual(
+      [...investmentTransactionRequests(fetch)].sort(),
+      [HELD_CDB, WITHDRAWN_CDB, HELD_FUND, HELD_STOCK, WITHDRAWN_TREASURY]
+        .map(({ id }) => `/investments/${id}/transactions?pageSize=500&page=1`)
+        .sort(),
+    );
+    const onConnection = { connectionId: "conn-1", institution: "Nubank", currency: "BRL" };
+    const heldCdb = { positionId: HELD_CDB.id, positionName: "CDB Bank A 2028", positionType: "FIXED_INCOME", subtype: "CDB" };
+    const withdrawnCdb = { positionId: WITHDRAWN_CDB.id, positionName: "CDB Bank B 2026", positionType: "FIXED_INCOME", subtype: "CDB" };
+    assert.deepEqual(JSON.parse(content.text), {
+      movements: [
+        { id: HELD_CDB_SELL.id, date: "2026-09-15", type: "sell", gross: "1000.00", net: "948.50", incomeTax: "51.50", ...heldCdb, ...onConnection },
+        {
+          id: WITHDRAWN_CDB_SELL.id,
+          date: "2026-06-30",
+          type: "sell",
+          gross: "2000.00",
+          net: "1930.00",
+          incomeTax: "50.00",
+          iof: "20.00",
+          ...withdrawnCdb,
+          ...onConnection,
+        },
+        {
+          id: HELD_FUND_BUY.id,
+          date: "2026-03-05",
+          type: "buy",
+          gross: "500.00",
+          description: "Scheduled contribution",
+          positionId: HELD_FUND.id,
+          positionName: "Fixed Income Fund C",
+          positionType: "MUTUAL_FUND",
+          subtype: "FIXED_INCOME_FUND",
+          ...onConnection,
+        },
+        { id: HELD_CDB_BUY.id, date: "2026-02-10", type: "buy", gross: "1000.00", net: "1000.00", ...heldCdb, ...onConnection },
+        { id: WITHDRAWN_CDB_BUY.id, date: "2026-01-20", type: "buy", gross: "2000.00", net: "2000.00", ...withdrawnCdb, ...onConnection },
+      ],
+      totals: [
+        { currency: "BRL", type: "buy", count: 3, gross: "3500.00", incomeTax: "0.00", iof: "0.00", netMissing: 1 },
+        { currency: "BRL", type: "sell", count: 2, gross: "3000.00", incomeTax: "101.50", iof: "20.00", net: "2878.50" },
+      ],
+      totalMovements: 5,
+      hasMore: false,
+      noHistoryFromBank: [
+        { positionId: HELD_STOCK.id, name: "ABCD3", type: "EQUITY", subtype: "STOCK", connectionId: "conn-1", institution: "Nubank" },
+        {
+          positionId: WITHDRAWN_TREASURY.id,
+          name: "Treasury Selic 2026",
+          type: "FIXED_INCOME",
+          subtype: "TREASURY",
+          connectionId: "conn-1",
+          institution: "Nubank",
+          withdrawn: true,
+        },
+      ],
       unavailable: [],
     });
 

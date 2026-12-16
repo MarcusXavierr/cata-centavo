@@ -6,6 +6,8 @@ import type { Bank, Connection, Consent } from "../core/contracts.ts";
 import { failureFor, parse, readJson, ResponseShapeError } from "./errors.ts";
 import { IDENTITY, toOwnerIdentity } from "./identity.ts";
 import { toAccount, toBill, toConnection, toConsent, toInvestment, toTransaction } from "./mapper.ts";
+import { toInvestmentHistory } from "./investment-transaction-mapper.ts";
+import { INVESTMENT_TRANSACTION_PAGE } from "./investment-transaction-wire.ts";
 import { toLoan } from "./loan-mapper.ts";
 import { LOAN_PAGE } from "./loan-wire.ts";
 import { walkOffsetPages, type Getter } from "./offset-pages.ts";
@@ -73,6 +75,34 @@ function createLoanWalker(get: Getter): Bank["getLoans"] {
   };
 }
 
+/**
+ * Every position on the connection, withdrawn ones included (ADR 0007), each
+ * with its whole history. The raw `/investments` rows are walked here because
+ * `getInvestments` drops withdrawn positions in the mapper. One history walk per
+ * position, all in parallel; the transport's limiter does the queuing.
+ */
+function createInvestmentHistoryWalker(get: Getter): Bank["getInvestmentHistory"] {
+  return async (connectionId) => {
+    const encodedConnectionId = encodeURIComponent(connectionId);
+    const [item, rows] = await Promise.all([
+      get(`/items/${encodedConnectionId}`, ITEM, `connection ${connectionId}`),
+      walkOffsetPages(get, `/investments?itemId=${encodedConnectionId}`, INVESTMENT_PAGE, `investments ${connectionId}`),
+    ]);
+    const connection = toConnection(item);
+    return Promise.all(
+      rows.map(async (row) => {
+        const movements = await walkOffsetPages(
+          get,
+          `/investments/${encodeURIComponent(row.id)}/transactions`,
+          INVESTMENT_TRANSACTION_PAGE,
+          `investment transactions ${row.id}`,
+        );
+        return toInvestmentHistory(row, connection, movements);
+      }),
+    );
+  };
+}
+
 function newestBillFirst(left: Bill, right: Bill): number {
   if (left.closingDate === null) {
     if (right.closingDate !== null) {
@@ -119,6 +149,7 @@ export function createPluggyClient(options: PluggyClientOptions): Bank {
   const walkTransactions = createTransactionWalker(get);
   const walkInvestments = createInvestmentWalker(get);
   const walkLoans = createLoanWalker(get);
+  const walkInvestmentHistory = createInvestmentHistoryWalker(get);
 
   return {
     verifyCredentials: async () => {
@@ -153,6 +184,8 @@ export function createPluggyClient(options: PluggyClientOptions): Bank {
     getInvestments: walkInvestments,
 
     getLoans: walkLoans,
+
+    getInvestmentHistory: walkInvestmentHistory,
 
     getAccount: async (accountId: string): Promise<Account> => {
       const account = await get(`/accounts/${encodeURIComponent(accountId)}`, ACCOUNT, `account ${accountId}`);
