@@ -72,20 +72,22 @@ describe("getLoans", () => {
       );
     });
 
-    it("reports a connection with an unknown kind as unavailable and keeps the others", async () => {
-      const payload = await loansFrom({
-        "conn-1": [loanRow(ACTIVE_LOAN, { id: "leasing", kind: "LEASING" })],
-        "conn-2": [ACTIVE_LOAN],
-      });
+    for (const kind of ["LEASING", "constructor", "toString", "hasOwnProperty", "__proto__"]) {
+      it(`reports a connection whose loan kind is ${JSON.stringify(kind)} as unavailable and keeps the others`, async () => {
+        const payload = await loansFrom({
+          "conn-1": [loanRow(ACTIVE_LOAN, { id: "odd-kind", kind })],
+          "conn-2": [ACTIVE_LOAN],
+        });
 
-      assert.deepEqual(payload.contracts.map(({ id, connectionId }) => ({ id, connectionId })), [
-        { id: ACTIVE_LOAN.id, connectionId: "conn-2" },
-      ]);
-      assert.equal(payload.unavailable.length, 1);
-      assert.equal(payload.unavailable[0]?.connectionId, "conn-1");
-      assert.equal(payload.unavailable[0]?.kind, "bad-response");
-      assert.match(payload.unavailable[0]?.message ?? "", /LEASING/u);
-    });
+        assert.deepEqual(payload.contracts.map(({ id, connectionId }) => ({ id, connectionId })), [
+          { id: ACTIVE_LOAN.id, connectionId: "conn-2" },
+        ]);
+        assert.equal(payload.unavailable.length, 1);
+        assert.equal(payload.unavailable[0]?.connectionId, "conn-1");
+        assert.equal(payload.unavailable[0]?.kind, "bad-response");
+        assert.ok(payload.unavailable[0]?.message.includes(kind), payload.unavailable[0]?.message);
+      });
+    }
   });
 
   describe("AT3: a CET of zero is unknown, never 0%", () => {

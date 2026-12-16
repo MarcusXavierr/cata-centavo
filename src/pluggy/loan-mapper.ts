@@ -37,15 +37,16 @@ export function toLoan(row: WireLoan, connection: Connection): LoanContract {
   };
 }
 
-const KIND_BY_WIRE: Readonly<Record<string, LoanKind>> = {
-  LOAN: LOAN_KINDS.loan,
-  FINANCING: LOAN_KINDS.financing,
-  INVOICE_FINANCING: LOAN_KINDS.invoiceFinancing,
-  UNARRANGED_ACCOUNT_OVERDRAFT: LOAN_KINDS.overdraft,
-};
+// A Map, not an object: a wire kind such as `constructor` must not find an inherited member.
+const KIND_BY_WIRE: ReadonlyMap<string, LoanKind> = new Map([
+  ["LOAN", LOAN_KINDS.loan],
+  ["FINANCING", LOAN_KINDS.financing],
+  ["INVOICE_FINANCING", LOAN_KINDS.invoiceFinancing],
+  ["UNARRANGED_ACCOUNT_OVERDRAFT", LOAN_KINDS.overdraft],
+]);
 
 function toLoanKind(type: string, kind: string): LoanKind {
-  const mapped = KIND_BY_WIRE[kind];
+  const mapped = KIND_BY_WIRE.get(kind);
   if (mapped === undefined) {
     throw new ResponseShapeError(`Pluggy returned an unrecognised loan kind: ${kind}`);
   }
