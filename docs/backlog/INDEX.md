@@ -2,7 +2,7 @@
 
 **Source:** [new-endpoints probe](../research/2026-12-13-new-endpoints-probe.md) and the tool review that prompted it
 **Tracker:** GitHub Issues (`MarcusXavierr/cata-centavo`, label `enhancement`, no milestone, same as the existing backlog issues)
-**Total tickets:** 9 issues + 1 update to the merchant-identity ticket
+**Total tickets:** 10 issues + 2 updates (merchant identity, card bill payments)
 
 Precedent followed: the existing `docs/backlog/` files (Type / Priority / Tracker / Size header, Context, Where to look, What needs to happen, Acceptance criteria), one issue per file. Deviation: a few closely related tools share one issue with a checklist of parts (one PR per part).
 
@@ -14,6 +14,7 @@ getLoans ───────────────────┴──> pla
 search + grouping ──┬──> compareSpending
                     └──> subcategories ──> match + preview ──> spending groups
 investment history    data hygiene     (independent)
+card bill payments    money set aside  (independent of each other; both change classify)
 ```
 
 ## Summary
@@ -30,6 +31,8 @@ investment history    data hygiene     (independent)
 | 12 | [BE] Report and filter by Pluggy's subcategories, and let corrections and the MCC fallback set them too | 1 | High | [#44](https://github.com/MarcusXavierr/cata-centavo/issues/44) (done) |
 | 13 | [BE] Add spending groups: saved matches with an optional monthly limit, a status check for all of them, and server instructions | 1 | High | [#45](https://github.com/MarcusXavierr/cata-centavo/issues/45) |
 | 14 | [BE] Add a structured `match` filter to the transaction tools and a previewSpendingGroup tool to check it | 1 | High | [#48](https://github.com/MarcusXavierr/cata-centavo/issues/48) |
+| 15 | Update: [BE] Paying a card bill from a checking account counts as spending, on top of the card purchases (Mercado Pago reserves move to the next ticket) | 1 | High | [#43](https://github.com/MarcusXavierr/cata-centavo/issues/43) |
+| 16 | [BE] Money put in a caixinha or investment counts as spending, and taking it out counts as income | 1 | High | [#50](https://github.com/MarcusXavierr/cata-centavo/issues/50) |
 | 04 | Update: merchant identity is now absent on 100% of rows; the ticket shrinks to `descriptionRaw` + `cardNumber` | — | Medium | [#23](https://github.com/MarcusXavierr/cata-centavo/issues/23) |
 
 ## Not ticketed
