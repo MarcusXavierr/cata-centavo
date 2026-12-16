@@ -121,10 +121,13 @@ That learned map is built from your data, on your machine, and is not shipped wi
 
 Ask the agent to show you what is uncategorized and tell it what those merchants are; both kinds of correction stick.
 
+Money you move between your own accounts is not spending, so it stays out of the totals. The server asks Pluggy for each connection's owner and keeps one thing from the answer: your CPF, stored in `data.db`. Name, email, address and the rest are dropped before they reach the disk. A PIX whose other side is that CPF is filed as a transfer to yourself, whichever bank it shows up in. If you correct one of those rows by hand, your correction wins.
+
 ## What it cannot see
 
 - A bank linked in MeuPluggy whose UUID never reached `PLUGGY_ITEM_IDS` is invisible to this server. No endpoint lists the items on a Pluggy account, so this cannot be fixed in software. Compare `doctor`'s list against the banks you know you linked.
-- Freshness is Pluggy's schedule, not this server's. There is no "sync now": on-demand refresh is refused outright. One of the author's own three connections went three days without syncing while still reporting itself up to date, with nothing in the response explaining why.
+- Freshness is Pluggy's schedule, not this server's. There is no "sync now": on-demand refresh is refused outright. One of the author's own three connections went three days without syncing while still reporting itself up to date, with nothing in the response explaining why. `listSources` and `doctor` flag a connection that has not synced for 7 days, whatever status it reports.
+- A transfer to one of your own accounts is only recognised when the other side arrives with your CPF on it. Some banks send no counterparty document at all, and account numbers are not compared, so those transfers count as ordinary spending and income unless the bank's own category already says otherwise.
 - A credit card's `usedCredit` figure is not what the card owes this month. It mixes the current billing cycle with instalments that have not been charged yet, and will not match what a banking app shows. `getBillSummary` answers that question instead, and it answers with a range rather than one number.
 - An instalment plan is put back together from the rows in the cache, so a purchase whose first instalments were never cached can say what is left to pay but not what it cost. `listInstalmentPlans` leaves that figure out instead of guessing at it.
 - `listRecurringPayments` only counts a charge that repeats at the same exact amount. Bills that change every month, like electricity, or a salary that moves around, are not listed. A new price also has to show up twice before it counts as a price change; one charge at a new amount looks like a one-off.
@@ -166,7 +169,7 @@ Ask the agent to show you what is uncategorized and tell it what those merchants
 - `setCounterpartyCategory`: assigns a category to everyone a CPF or CNPJ identifies, backwards and forwards.
 
 **Diagnostics**
-- `listSources`: lists every configured connection with its sync status and consent state.
+- `listSources`: lists every configured connection with its sync status, consent state and whether it has gone stale.
 
 Each tool's exact parameters and return shape are published in its own MCP description, which is what a model actually reads and the one version that cannot drift out of sync with a signature.
 

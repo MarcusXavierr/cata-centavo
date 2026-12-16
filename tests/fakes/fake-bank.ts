@@ -2,7 +2,7 @@ import type { Account } from "../../src/core/account.ts";
 import type { Bill } from "../../src/core/bill.ts";
 import type { InvestmentPosition } from "../../src/core/investment.ts";
 import type { LoanContract } from "../../src/core/loan.ts";
-import type { Bank, Connection, Consent } from "../../src/core/contracts.ts";
+import type { Bank, Connection, Consent, OwnerIdentity } from "../../src/core/contracts.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
 import { AuthError, NotFoundError } from "../../src/pluggy/errors.ts";
 
@@ -26,6 +26,10 @@ export type FakeBankOptions = {
    * not exercise either half alone.
    */
   readonly unreachableConsent?: Readonly<Record<string, Error>>;
+  /** A connection with no entry publishes no identity (`null`). */
+  readonly identities?: Readonly<Record<string, OwnerIdentity | null>>;
+  /** Connections whose `getIdentity` rejects. */
+  readonly unreachableIdentity?: readonly string[];
 };
 
 export type FakeBank = Bank & {
@@ -136,6 +140,14 @@ export function fakeBank(options: FakeBankOptions = {}): FakeBank {
       calls.push(`getConsent:${connectionId}`);
       throwIfConsentUnreachable(connectionId);
       return consents[connectionId] ?? null;
+    },
+
+    getIdentity: async (connectionId) => {
+      calls.push(`identity:${connectionId}`);
+      if (options.unreachableIdentity?.includes(connectionId) === true) {
+        throw new Error(`identity for ${connectionId} is unavailable`);
+      }
+      return options.identities?.[connectionId] ?? null;
     },
   };
 }

@@ -46,6 +46,7 @@ export function rowToDerived(row: Record<string, unknown>): DerivedTransaction {
     ...resolveCategory({
       override: nullableString(row["c_override"]),
       counterparty: nullableString(row["c_counterparty"]),
+      identity: nullableString(row["c_identity"]),
       pluggy: nullableString(row["c_pluggy"]),
       snapshot: nullableString(row["c_snapshot"]),
       learned: nullableString(row["c_learned"]),

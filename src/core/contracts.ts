@@ -122,6 +122,18 @@ export type Bank = {
   getInvestments(connectionId: string): Promise<readonly InvestmentPosition[]>;
   /** Every loan, financing and overdraft contract on one connection, settled ones included. */
   getLoans(connectionId: string): Promise<readonly LoanContract[]>;
+  /** The connection owner's document, `null` when the bank publishes no identity. */
+  getIdentity(connectionId: string): Promise<OwnerIdentity | null>;
+};
+
+/**
+ * The only part of a connection's identity the core ever sees. Pluggy sends a
+ * name, emails, phones, addresses and more; the adapter drops all of it.
+ */
+export type OwnerIdentity = {
+  /** Digits only. */
+  readonly document: string | null;
+  readonly documentType: string | null;
 };
 
 
@@ -165,6 +177,8 @@ export type TransactionStore = {
   cardRows(accountId: string): readonly DerivedTransaction[];
   /** The newest `local_date` at or before `today`, per connection. */
   dataThrough(accountIds: readonly string[], today: string): ReadonlyMap<string, string>;
+  /** Stores the owner's CPF for one connection; rows carrying it derive as self-transfers. */
+  rememberOwner(connectionId: string, document: string): void;
 };
 
 /** The category writes `data.db` accepts. Both are retroactive by construction. */

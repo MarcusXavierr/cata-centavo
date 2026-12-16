@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { bill } from "../fakes/bill-builder.ts";
-import { investmentPosition } from "../fakes/fake-bank.ts";
+import { account, connection, investmentPosition } from "../fakes/fake-bank.ts";
 import { tx } from "../fakes/transaction-builder.ts";
 import { normalizeDescription } from "../../src/core/description.ts";
 import { fakeSource } from "../fakes/fake-source.ts";
@@ -59,6 +59,30 @@ describe("MCP server", () => {
     assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account"]);
     assert.deepEqual(getProperties?.["cardsBy"]?.enum, ["bill", "date"]);
     assert.deepEqual(compareProperties?.["cardsBy"]?.enum, ["bill", "date"]);
+
+    await client.close();
+    await server.close();
+  });
+
+  it("flags a connection that stopped syncing as stale through the assembled server", async () => {
+    const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000);
+    const server = createServer({
+      source: fakeSource({ connections: [connection("conn-1", { status: "UPDATED", lastUpdatedAt: ninetyDaysAgo })] }),
+      version: "0.0.0",
+      log: fakeLogger(),
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    const result = await client.callTool({ name: "listSources", arguments: {} });
+    const content = (result.content as { type: "text"; text: string }[])[0];
+    assert.ok(content !== undefined);
+    const [source] = JSON.parse(content.text).sources;
+
+    assert.equal(source.stale, true);
+    assert.match(source.staleReason, /90 days/);
 
     await client.close();
     await server.close();
@@ -132,6 +156,56 @@ describe("MCP server", () => {
     const listedSpent = listed.transactions.reduce((sum: number, { amount }: { amount: string }) => sum - Number(amount.replace(".", "")), 0);
     assert.equal(totals.spent, `${Math.trunc(listedSpent / 100)}.${String(listedSpent % 100).padStart(2, "0")}`);
     assert.equal(totals.groups.reduce((sum: number, { count }: { count: number }) => sum + count, 0), listed.transactions.length);
+
+    await client.close();
+    await server.close();
+  });
+
+  it("keeps an own-account PIX out of the totals and leaves a PIX to someone else in them", async () => {
+    const owner = { document: "12345678909", documentType: "CPF" };
+    const connectionOf: Readonly<Record<string, string>> = { "acc-1": "conn-1", "acc-1b": "conn-1", "acc-2": "conn-2" };
+    const pix = (id: string, accountId: string, amountCents: number, document: string) => tx({
+      id, accountId, connectionId: connectionOf[accountId] ?? "", localDate: "2026-05-10", amountCents, document,
+      categoryId: "05000000", paymentMethod: "PIX", description: "PIX", descriptionNorm: "PIX",
+    });
+    const source = fakeSource({
+      connections: [connection("conn-1"), connection("conn-2")],
+      accounts: {
+        "conn-1": [account("acc-1", { connectionId: "conn-1" }), account("acc-1b", { connectionId: "conn-1" })],
+        "conn-2": [account("acc-2", { connectionId: "conn-2" })],
+      },
+      identities: { "conn-1": owner, "conn-2": owner },
+      transactions: {
+        "acc-1": [pix("own-out", "acc-1", -50_000, "12345678909")],
+        "acc-1b": [pix("third-party", "acc-1b", -10_000, "98765432100")],
+        "acc-2": [pix("own-in", "acc-2", 50_000, "12345678909")],
+      },
+    });
+    const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: { startDate: "2026-05-01", endDate: "2026-05-31", ...args } });
+      const content = (result.content as { type: "text"; text: string }[])[0];
+      assert.ok(content !== undefined);
+      assert.notEqual(result.isError, true, content.text);
+      return JSON.parse(content.text);
+    };
+
+    const totals = await call("summarizeTransactions", {});
+    const listed = await call("listTransactions", { limit: 100 });
+
+    assert.equal(totals.spent, "100.00");
+    assert.equal(totals.received, "0.00");
+    const byId = new Map(listed.transactions.map((row: { id: string }) => [row.id, row]));
+    for (const id of ["own-out", "own-in"]) {
+      assert.deepEqual(pick(byId.get(id)), { category: "04000000", categorySrc: "identity" }, id);
+    }
+    assert.equal((byId.get("third-party") as { categorySrc: string }).categorySrc, "pluggy");
+    assert.equal(source.bank.calls.filter((entry) => entry === "identity:conn-1").length, 1);
+    assert.equal(source.bank.calls.filter((entry) => entry === "identity:conn-2").length, 1);
 
     await client.close();
     await server.close();
@@ -236,7 +310,7 @@ describe("MCP server", () => {
       category: "01000000",
     }]);
     assert.deepEqual(payload.credits, []);
-    assert.deepEqual(source.bank.calls.filter((call) => !/^(getAccounts|transactions):/.test(call)), []);
+    assert.deepEqual(source.bank.calls.filter((call) => !/^(getAccounts|transactions|identity):/.test(call)), []);
 
     await client.close();
     await server.close();
@@ -354,3 +428,8 @@ describe("MCP server", () => {
     await server.close();
   });
 });
+
+function pick(row: unknown): { readonly category: unknown; readonly categorySrc: unknown } {
+  const { category, categorySrc } = row as { category: unknown; categorySrc: unknown };
+  return { category, categorySrc };
+}

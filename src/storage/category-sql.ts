@@ -1,11 +1,11 @@
-import { BRANCHES } from "../core/category-source.ts";
+import { BRANCHES, IDENTITY_CATEGORY } from "../core/category-source.ts";
 
 /**
- * The six branches as six columns, plus the durable leaf.
+ * The seven branches as seven columns, plus the durable leaf.
  *
  * `c_leaf` is the finest category we still know for the row: what Pluggy sends
  * today, and what the snapshot remembers once it stops sending anything. It is
- * not a seventh branch — it is not rolled up and never competes for the derived
+ * not an eighth branch — it is not rolled up and never competes for the derived
  * category. It exists because the self-transfer exclusion in `core/aggregate.ts`
  * distinguishes a credit card payment from an ordinary transfer, and only the
  * leaf carries that distinction. Reading `transactions.category_id` directly
@@ -25,6 +25,8 @@ export const DERIVED_COLUMNS = `
      WHERE o.transaction_id = t.id)                                AS c_override,
   (SELECT c.category FROM userdata.counterparty_categories c
      WHERE t.document IS NOT NULL AND c.document = t.document AND c.origin = 'manual')        AS c_counterparty,
+  (SELECT '${IDENTITY_CATEGORY}' FROM userdata.owner_documents d
+     WHERE t.document IS NOT NULL AND d.document = t.document LIMIT 1)                       AS c_identity,
   t.top_category_id                                                AS c_pluggy,
   (SELECT s.top_category_id FROM userdata.category_snapshot s
      WHERE s.transaction_id = t.id)                                AS c_snapshot,

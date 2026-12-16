@@ -4,7 +4,14 @@ import { describe, it } from "node:test";
 import type { Clock, TransactionFilter, TransactionStore } from "../../../src/core/contracts.ts";
 import type { TransactionReader } from "../../../src/core/transactions.ts";
 import { CATEGORIES } from "../../../src/core/category.ts";
-import { handleSummarizeTransactions, handleListTransactions } from "../../../src/mcp/tools/transactions.ts";
+import {
+  handleSummarizeTransactions,
+  handleListTransactions,
+  LIST_TRANSACTIONS_DESCRIPTION,
+  SUMMARIZE_TRANSACTIONS_DESCRIPTION,
+} from "../../../src/mcp/tools/transactions.ts";
+import { GET_BILL_SUMMARY_DESCRIPTION } from "../../../src/mcp/tools/bills.ts";
+import { COMPARE_SPENDING_DESCRIPTION } from "../../../src/mcp/tools/compare-spending.ts";
 
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
@@ -48,6 +55,7 @@ function recordingStore(rows: readonly ReturnType<typeof tx>[] = []): StoreFixtu
     byIds: () => [],
     cardRows: () => [],
     dataThrough: (accountIds) => new Map(accountIds.map((accountId) => [connectionFor(accountId), "2026-06-30"])),
+    rememberOwner: () => undefined,
   };
   return { store, filters };
 }
@@ -781,5 +789,35 @@ describe("summarizeTransactions counts card spending by bill (#41)", () => {
     assert.equal(byBill.isError, true);
     assert.match(textOf(byBill), /^Cannot read transactions: bills endpoint down/u);
     assert.equal(byDate.spent, "130.00");
+  });
+});
+
+describe("spending tool descriptions point at stale connections", () => {
+  const descriptions = {
+    summarizeTransactions: SUMMARIZE_TRANSACTIONS_DESCRIPTION,
+    listTransactions: LIST_TRANSACTIONS_DESCRIPTION,
+    getBillSummary: GET_BILL_SUMMARY_DESCRIPTION,
+    compareSpending: COMPARE_SPENDING_DESCRIPTION,
+  };
+
+  for (const [name, description] of Object.entries(descriptions)) {
+    it(`${name} tells the agent to mention a connection listSources reports as stale`, () => {
+      assert.match(description, /`listSources` reports .*stale/s);
+      assert.doesNotMatch(description, /getTransactions\b/);
+    });
+  }
+
+  it("summarizeTransactions says which days are missing from the totals", () => {
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /days after `dataThrough` are missing from these totals/);
+  });
+
+  it("getBillSummary says posted is missing the recent days", () => {
+    assert.match(GET_BILL_SUMMARY_DESCRIPTION, /`posted` is missing the recent days/);
+  });
+});
+
+describe("listTransactions explains the identity provenance", () => {
+  it("says identity means the counterparty is the user's own CPF", () => {
+    assert.match(LIST_TRANSACTIONS_DESCRIPTION, /`identity` means the counterparty is the user's own CPF, so it is a transfer between their own accounts/);
   });
 });

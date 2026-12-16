@@ -39,7 +39,9 @@ Returns: posted, what has actually posted to the open cycle, valid only through
 dataThrough; and committed, the used limit minus instalments scheduled for later
 cycles. They are measured differently and neither is a proven bound, so quote
 their gap rather than a midpoint. Also returns cycle and limit details, feed
-staleness, and the five largest purchases in the cycle.`;
+staleness, and the five largest purchases in the cycle. If dataThrough trails
+today, or \`listSources\` reports the card's connection as stale, say that
+\`posted\` is missing the recent days.`;
 
 const getBillsSchema = z.object({
   accountId: z.string().min(1),

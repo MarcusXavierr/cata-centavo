@@ -182,15 +182,13 @@ export const CREDIT_CARD_METADATA = z.object({
   billForecastDate: z.string().optional(),
 });
 
-export const PAYMENT_DATA = z.object({
-  receiver: z
-    .object({
-      name: z.string().nullish(),
-      documentNumber: z.object({ value: z.string().nullish(), type: z.string().nullish() }).nullish(),
-    })
-    .nullish(),
-  paymentMethod: z.string().nullish(),
+/** Either side of a payment: the payer on a credit, the receiver on a debit. */
+const PARTY = z.object({
+  name: z.string().nullish(),
+  documentNumber: z.object({ value: z.string().nullish(), type: z.string().nullish() }).nullish(),
 });
+
+export const PAYMENT_DATA = z.object({ payer: PARTY.nullish(), receiver: PARTY.nullish(), paymentMethod: z.string().nullish() });
 
 export const TRANSACTION = z.object({
   id: z.string(),

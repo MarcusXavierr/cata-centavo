@@ -76,4 +76,20 @@ describe("diagnose", () => {
     assert.equal(results[0]?.connection?.id, "conn-1");
     assert.deepEqual(results[1]?.failure, { kind: "auth", message: "refused" });
   });
+
+  it("judges staleness from the connection's last sync against the clock", async () => {
+    const bank = fakeBank({ connections: [connection("conn-1", { lastUpdatedAt: new Date("2026-07-15T12:00:00.000Z") })] });
+
+    const [result] = await diagnose(bank, ["conn-1"], toFailure, fixedClock(NOW));
+
+    assert.deepEqual(result?.staleness, { stale: true, reason: "no sync for 10 days (stale after 7)" });
+  });
+
+  it("leaves staleness null when the connection itself failed", async () => {
+    const bank = fakeBank({ connections: [], unreachable: { "conn-1": new AuthError("refused", 401) } });
+
+    const [result] = await diagnose(bank, ["conn-1"], toFailure, fixedClock(NOW));
+
+    assert.equal(result?.staleness, null);
+  });
 });
