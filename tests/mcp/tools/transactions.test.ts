@@ -975,7 +975,7 @@ describe("the match descriptions", () => {
       assert.match(description, /`match`/u);
       assert.match(description, /`exclude`/u);
       assert.match(description, /only exist on bank rows/u);
-      assert.match(description, /backreferences, lookarounds and nested quantifiers/u);
+      assert.match(description, /backreferences, lookarounds, nested quantifiers .* and more than three variable repeats/u);
       assert.doesNotMatch(description, new RegExp(["get", "Transactions"].join(""), "u"));
     });
   }

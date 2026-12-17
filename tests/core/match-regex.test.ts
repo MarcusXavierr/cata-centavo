@@ -6,6 +6,7 @@ import { compileMatchRegex, regexProblem } from "../../src/core/match-regex.ts";
 const BACKREFERENCE = "uses a backreference, which is refused because it can make a search hang";
 const LOOKAROUND = "uses a lookaround, which is refused because it can make a search hang";
 const NESTED = "uses a nested quantifier such as (a+)+, which is refused because it can make a search hang";
+const TOO_MANY = "uses more than 3 variable repeats (*, +, ? or {n,m}), which is refused because it can make a search hang";
 
 describe("regexProblem", () => {
   const ACCEPTED: readonly string[] = [
@@ -30,6 +31,10 @@ describe("regexProblem", () => {
     "[\\]a+]+",
     "\\d{2}/\\d{2}",
     "a".repeat(200),
+    ".*.*.*x",
+    "a+?b*?c??",
+    "\\d{2}/\\d{2}/\\d{4}",
+    "a{3}b{2,2}c{1,4}",
   ];
 
   for (const pattern of ACCEPTED) {
@@ -60,6 +65,10 @@ describe("regexProblem", () => {
     { pattern: "(a+)+?", problem: NESTED },
     { pattern: "(x(a+)b)*", problem: NESTED },
     { pattern: "(\\p{L}+)+", problem: NESTED },
+    { pattern: ".*.*.*.*#", problem: TOO_MANY },
+    { pattern: "a?a?a?a?aaaa", problem: TOO_MANY },
+    { pattern: "\\w+\\s*\\w+\\s*", problem: TOO_MANY },
+    { pattern: "a{0,2}b{1,}c{2,3}d+", problem: TOO_MANY },
   ];
 
   for (const { pattern, problem } of REFUSED) {
@@ -70,6 +79,10 @@ describe("regexProblem", () => {
 
   it("refuses an overlong pattern before trying to compile it", () => {
     assert.equal(regexProblem(`(${"a".repeat(200)}`), "is longer than 200 characters");
+  });
+
+  it("refuses adjacent repeats that backtrack polynomially before they reach a row", () => {
+    assert.equal(regexProblem(".*.*.*.*.*.*#"), TOO_MANY);
   });
 
   it("does not catch overlapping alternation, a documented gap", () => {

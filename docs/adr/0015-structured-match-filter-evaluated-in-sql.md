@@ -34,7 +34,7 @@ Evaluation:
 
 Regex safety:
 
-* (f) Length limit, refuse backreferences, lookarounds and nested quantifiers, compile once (chosen)
+* (f) Length limit, refuse backreferences, lookarounds, nested quantifiers and long chains of repeats, compile once (chosen)
 * (g) Length limit only
 * (h) V8's linear-time regex engine
 
@@ -46,7 +46,7 @@ Chosen options: (a), (d) and (f).
 
 `match` is ANDed with every other filter of `listTransactions`, `summarizeTransactions` and `compareSpending`. It compiles to SQL outside the CTE, next to the category filter, because a condition can compare a derived category, and before `ORDER BY` and `LIMIT`, so paging stays in SQL. Every condition fragment is wrapped in `COALESCE((…), 0)`: a bank row has no MCC and a card row has no payment method, so a bare `NOT (payment_method = 'PIX')` is `NULL` on a card row and an exclusion would drop it.
 
-`regex` runs through `match_regexp(pattern, description_norm)`, registered with `DatabaseSync.function`, returning `1` or `0`. A pattern is at most 200 characters and must compile with the `i` and `u` flags. It is refused if it uses a backreference (`\1`, `\k<name>`), a lookaround, or a group that holds a quantifier and is itself repeated by `*`, `+`, `{n,}`, `{n,m}` with m > 1 or `{n}` with n > 1 (`(a+)+`, `(\d+){3}`). Accents are stripped from the pattern, which then runs case-insensitively against the normalized description. Each pattern is compiled once per process. The SQL function checks the policy again, so a stored pattern that a later, stricter policy refuses fails the query instead of running.
+`regex` runs through `match_regexp(pattern, description_norm)`, registered with `DatabaseSync.function`, returning `1` or `0`. A pattern is at most 200 characters and must compile with the `i` and `u` flags. It is refused if it uses a backreference (`\1`, `\k<name>`), a lookaround, a group that holds a quantifier and is itself repeated by `*`, `+`, `{n,}`, `{n,m}` with m > 1 or `{n}` with n > 1 (`(a+)+`, `(\d+){3}`), or more than three variable repeats (`*`, `+`, `?`, `{n,}`, `{n,m}` with m > n; a lazy `?` is not counted). Adjacent repeats need no nesting to backtrack: `.*.*.*.*.*.*#` is thirteen characters and takes seconds on one description, and chained `a?` grows exponentially. Accents are stripped from the pattern, which then runs case-insensitively against the normalized description. Each pattern is compiled once per process. The SQL function checks the policy again, so a stored pattern that a later, stricter policy refuses fails the query instead of running.
 
 ### Consequences
 
@@ -55,7 +55,8 @@ Chosen options: (a), (d) and (f).
 * Good, because each condition's meaning lives in one place, its SQL fragment. The preview (ADR-0016) reads the same fragments back as flags.
 * Bad, because there are two combiners, the SQL one for reads and a JS one over SQL-computed flags for the preview, and only an equivalence test keeps them equal.
 * Bad, because overlapping alternation such as `(a|a)*` is not caught. It can still backtrack exponentially; the 200-character limit and the short normalized descriptions bound the damage but do not remove it.
-* Bad, because some legitimate patterns are refused, `(\d{2}/)+` among them.
+* Bad, because three broad repeats in a row (`.*.*.*x`) are still accepted and cost a few milliseconds per row on a long description, so a slow pattern can make one call take seconds, though not hang.
+* Bad, because some legitimate patterns are refused, `(\d{2}/)+` and `\w+\s*\w+\s*` among them.
 * Bad, because regex and text only see the normalized description. Acquirer prefixes such as `PAG*`, legal suffixes such as `LTDA` and instalment markers such as `03/12` are invisible to them.
 * Bad, because `paymentMethod`, `document` and `cnpjRoot` never match a card row and `mcc` never matches a bank row. The data has them on one kind only.
 * Bad, because tightening the policy later can make a pattern #45 already saved fail at query time.

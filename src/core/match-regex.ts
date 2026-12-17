@@ -1,9 +1,10 @@
 /**
  * The regex policy of a `match` (ADR-0015). The server is one event loop, so
  * one pattern that backtracks catastrophically freezes every tool. A pattern
- * is refused when it is long, uses a backreference or a lookaround, or repeats
- * a group that already holds a quantifier (`(a+)+`). Overlapping alternation
- * such as `(a|a)*` is not caught; the ADR records the gap.
+ * is refused when it is long, uses a backreference or a lookaround, repeats
+ * a group that already holds a quantifier (`(a+)+`), or chains more than
+ * three variable repeats (`.*.*.*.*`). Overlapping alternation such as
+ * `(a|a)*` is not caught; the ADR records the gap.
  */
 
 export const MAX_REGEX_LENGTH = 200;
@@ -13,13 +14,15 @@ const REFUSED = "which is refused because it can make a search hang";
 const BACKREFERENCE = `uses a backreference, ${REFUSED}`;
 const LOOKAROUND = `uses a lookaround, ${REFUSED}`;
 const NESTED = `uses a nested quantifier such as (a+)+, ${REFUSED}`;
+const MAX_VARIABLE_REPEATS = 3;
+const TOO_MANY = `uses more than ${String(MAX_VARIABLE_REPEATS)} variable repeats (*, +, ? or {n,m}), ${REFUSED}`;
 const MEMO_LIMIT = 256;
 
 type Token =
   | { readonly kind: "escape"; readonly text: string }
   | { readonly kind: "class" | "close" | "char" }
   | { readonly kind: "open"; readonly lookaround: boolean }
-  | { readonly kind: "quantifier"; readonly repeats: boolean };
+  | { readonly kind: "quantifier"; readonly repeats: boolean; readonly variable: boolean };
 
 /** Why a pattern is refused, or `null` when it is accepted. */
 export function regexProblem(pattern: string): string | null {
@@ -52,7 +55,19 @@ function shapeProblem(tokens: readonly Token[]): string | null {
   if (hasNestedQuantifier(tokens)) {
     return NESTED;
   }
+  if (variableRepeats(tokens) > MAX_VARIABLE_REPEATS) {
+    return TOO_MANY;
+  }
   return null;
+}
+
+/**
+ * Each variable repeat multiplies the ways a failing match can split the
+ * text: `.*.*.*.*.*.*#` takes seconds on one description, and `a?` chained
+ * grows exponentially. A `?` right after a quantifier only makes it lazy.
+ */
+function variableRepeats(tokens: readonly Token[]): number {
+  return tokens.filter((token, index) => token.kind === "quantifier" && token.variable && tokens[index - 1]?.kind !== "quantifier").length;
 }
 
 function isBackreference(token: Token): boolean {
@@ -119,7 +134,7 @@ const READERS: ReadonlyMap<string, (pattern: string, index: number) => Read> = n
   ["{", readBraces],
   ["*", repeating],
   ["+", repeating],
-  ["?", (_pattern: string, index: number): Read => ({ token: { kind: "quantifier", repeats: false }, next: index + 1 })],
+  ["?", (_pattern: string, index: number): Read => ({ token: { kind: "quantifier", repeats: false, variable: true }, next: index + 1 })],
 ]);
 
 function readToken(pattern: string, index: number): Read {
@@ -131,7 +146,7 @@ function readToken(pattern: string, index: number): Read {
 }
 
 function repeating(_pattern: string, index: number): Read {
-  return { token: { kind: "quantifier", repeats: true }, next: index + 1 };
+  return { token: { kind: "quantifier", repeats: true, variable: true }, next: index + 1 };
 }
 
 /** `\u{…}`, `\p{…}` and `\P{…}` carry braces that are not a quantifier. */
@@ -184,11 +199,12 @@ function prefixEnd(pattern: string, index: number): number {
 function readBraces(pattern: string, index: number): Read {
   const end = pattern.indexOf("}", index);
   const [low = "", high] = pattern.slice(index + 1, end).split(",");
-  let upper = Number(low);
+  const lower = Number(low);
+  let upper = lower;
   if (high !== undefined) {
     upper = Number(high || Number.POSITIVE_INFINITY);
   }
-  return { token: { kind: "quantifier", repeats: upper > 1 }, next: end + 1 };
+  return { token: { kind: "quantifier", repeats: upper > 1, variable: upper > lower }, next: end + 1 };
 }
 
 const memo = new Map<string, RegExp>();
