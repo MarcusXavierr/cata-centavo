@@ -1,5 +1,109 @@
 # Changelog
 
+## 0.5.0: 2026-12-17
+
+### Breaking Changes
+
+- **Monthly totals count card purchases by bill** — `summarizeTransactions` and `compareSpending` put a card purchase in the month of the bill it landed on, not the month it was made.
+  - A bill closing on the 16th or later belongs to its closing month, one closing earlier to the month before
+  - Only for whole calendar months: any other range counts cards by purchase date and says why
+  - `cardsBy: "date"` restores the 0.4.0 count
+  - Each card's bill window comes back with the totals, the open bill marked `partial`
+  - In #42
+
+### Features
+
+- **Spending groups** — a `match` kept under a name, with what it is for and an optional monthly limit.
+  - `saveSpendingGroup`, `updateSpendingGroup`, `deleteSpendingGroup` and `listSpendingGroups`
+  - Stored in `data.db`, so a cache rebuild never loses them
+  - A new group whose rows are mostly another group's is refused unless forced
+  - `group` on `summarizeTransactions`, `listTransactions` and `compareSpending`, counting cards by purchase date
+  - In #59
+
+- **`getSpendingGroupsStatus`** — where every spending group stands this month, or a past one, in one call.
+  - Spent against the limit: `approaching` from 80%, `over` only past it
+  - Earlier months up to the same day
+  - A month-end projection from what was spent, instalments and recurring charges still due, and the median of what the group usually spends after that day
+  - Never a linear pace, and a stale bank marks the projection `incomplete` instead of being estimated
+  - A saved match today's rules refuse comes back with a `problem`, the other groups unaffected
+  - In #59
+
+- **Server instructions** — the server tells the client at initialize how amounts, saved money, stale banks and spending groups work.
+  - In #59
+
+- **`match` on `listTransactions`, `summarizeTransactions` and `compareSpending`** — for totals one filter cannot express.
+  - Rules OR-ed together, the conditions inside a rule AND-ed, plus rules that exclude
+  - Category, CPF/CNPJ, CNPJ root, text, regex, account, payment method, MCC and amount range
+  - Paging and totals stay exact
+  - A regex that could backtrack for minutes is refused before any query
+  - In #54
+
+- **`previewSpendingGroup`** — what a `match` catches in each of the last six months and the current one.
+  - Hits per rule and top counterparties
+  - Rows an exclude removed, and rows that nearly matched
+  - Each month equals `summarizeTransactions` for that month
+  - In #54
+
+- **`compareSpending`** — spending in two date ranges side by side, group by group, biggest change first.
+  - A group with spending in only one range is `new` or `gone` instead of ±100%
+  - Day count and spending per day for each range, so a half month can sit next to a full one
+  - Range totals equal two `summarizeTransactions` calls with the same filters
+  - In #36
+
+- **Subcategories** — the finer category Pluggy sends below the 22 groups, such as food delivery or ride-hailing.
+  - Shown on every transaction next to its group
+  - `categories` takes any of the 130 ids, `groupBy: "subcategory"` groups by them, `setCategory` corrects to them
+  - `withoutSubcategory` says when a subcategory total is a lower bound
+  - In #47
+
+- **`listInvestmentTransactions`** — contributions, redemptions, income tax and IOF on your investments.
+  - Totals per currency and type over the whole range, not just the page
+  - Fully withdrawn positions included, flagged `withdrawn`
+  - Stocks and treasury bonds named under `noHistoryFromBank` instead of reading as zero
+  - In #38
+
+- **Stale connections** — `listSources` and `doctor` flag a connection that has not synced for 7 days, whatever status Pluggy reports.
+  - In #37
+
+- **`getTransactionDetails`** — which card made a purchase, and the business behind a charge.
+  - The card's last four digits, the only part of the number stored
+  - Merchant name, CNPJ and CNAE when Pluggy sends them
+  - `descriptionRaw` only when it differs from `description`
+  - In #58
+
+### Bug Fixes
+
+- **Transfers between your own accounts** — a PIX whose other side carries your CPF no longer counts as spending and income.
+  - The CPF comes from Pluggy's identity endpoint, once per connection, and nothing else from that answer is stored
+  - A credit now names the payer as its counterparty, not you
+  - A manual correction still wins
+  - In #37
+
+- **Money set aside** — contributions to investments and savings pots no longer count as spending, nor redemptions as income.
+  - Reported as `saved: { deposited, withdrawn, net }` in `summarizeTransactions` and `compareSpending`
+  - Interest and dividends still count as income
+  - In #53
+
+- **Card bill payments** — paying a card bill from a checking account no longer counts on top of the purchases it paid.
+  - A checking debit and a connected card's credit of the same amount, at most three days apart, both leave the totals
+  - Whatever the bank calls them, not only when Pluggy labels them
+  - A payment to a card that isn't connected still counts, as the only record of that spending
+  - In #56
+
+- **`getBillSummary`** — instalments still owed on the open bill are counted per purchase.
+  - A second purchase from a merchant whose first plan had finished is no longer zeroed
+  - Two purchases running at once with the same description stay apart
+  - In #40
+
+- **`getLoans`** — a contract whose kind is `constructor`, `toString`, `hasOwnProperty` or `__proto__` is refused like any unknown kind.
+  - Its connection is listed under `unavailable` while the others still answer
+  - In #52
+
+### Notes
+
+- The first start after upgrading rebuilds `cache.db`, so the first call re-reads every connection's history from Pluggy. `data.db` gains two tables, for your CPF and for spending groups, and keeps every correction, counterparty rule and closing day.
+- Totals for a period you already asked about will differ from 0.4.0. Card purchases move to their bill's month, and transfers between your own accounts, money set aside and card bill payments leave spent and received.
+
 ## 0.4.0: 2026-12-13
 
 ### Breaking Changes
