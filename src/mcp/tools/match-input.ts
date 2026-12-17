@@ -56,3 +56,9 @@ export const matchInput = z.strictObject({
   any: z.array(ruleInput).min(1).max(MAX_RULES),
   exclude: z.array(ruleInput).max(MAX_EXCLUDES).optional(),
 });
+
+/** The `when` bullet the totalling tools share. */
+export const MATCH_USE_WHEN = "- You need a total that one filter cannot express (delivery is a subcategory plus iFood paid by PIX minus iFood Mercado), by passing `match`.";
+
+/** How `match` works, worded once so every tool that takes it says the same thing. */
+export const MATCH_DESCRIPTION = "`match` selects rows with rules: `{ \"any\": [rule, …], \"exclude\": [rule, …] }`. A row is kept when any rule in `any` catches it and no rule in `exclude` does. A rule is an object whose keys are conditions, and all of them must hold, so `{ \"regex\": \"ifood\", \"paymentMethod\": \"PIX\" }` means iFood paid by PIX. The conditions are `category` (any category id, or `\"none\"`), `document` (a CPF or CNPJ), `cnpjRoot` (the first 8 digits of a CNPJ, which catches every branch of a company), `text` (part of the description), `regex`, `accountId`, `accountType`, `paymentMethod` (such as `PIX`), `mcc` and `amount` (`{ minAmountCents, maxAmountCents }`, negative for money out). One value per condition; for two values, write two rules. `match` is ANDed with every other filter. `paymentMethod`, `document` and `cnpjRoot` only exist on bank rows and `mcc` only on card purchases, so a condition on them never catches the other kind. `text` and `regex` read the cleaned-up description (uppercase, no accents, without `PAG*`-style prefixes, `LTDA`-style suffixes or `03/12` instalment markers), and case and accents do not matter. A regex is at most 200 characters, and backreferences, lookarounds and nested quantifiers such as `(a+)+` are refused.";

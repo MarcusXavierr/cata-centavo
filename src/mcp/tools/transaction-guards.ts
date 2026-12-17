@@ -2,6 +2,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type { Account } from "../../core/account.ts";
+import type { RawMatchRule, RawTransactionMatch } from "../../core/transaction-match.ts";
 
 import { finishToolError, type ToolDeps } from "./result.ts";
 
@@ -46,4 +47,59 @@ export function messageOf(error: unknown): string {
     return error.message;
   }
   return String(error);
+}
+
+/**
+ * Refuses a `match` naming an account that is not connected, with the path of
+ * the first one. The boundary cannot check this, because the accounts are only
+ * known once loaded; it runs right after loading and before any query.
+ */
+export function matchAccountRefusal(match: RawTransactionMatch | undefined, accounts: readonly Account[]): string | null {
+  const known = new Set(accounts.map((account) => account.id));
+  const unknown = matchAccountIds(match).find(({ accountId }) => !known.has(accountId));
+  if (unknown === undefined) {
+    return null;
+  }
+  return `Invalid transaction filters: match.${unknown.path}.accountId is not one of the connected accounts.`;
+}
+
+function matchAccountIds(match: RawTransactionMatch | undefined): readonly { readonly path: string; readonly accountId: string }[] {
+  const parts: readonly (readonly [string, readonly RawMatchRule[]])[] = [["any", match?.any ?? []], ["exclude", match?.exclude ?? []]];
+  return parts.flatMap(([part, rules]) => rules.flatMap((rule, index) => {
+    if (rule.accountId === undefined) {
+      return [];
+    }
+    return [{ path: `${part}.${String(index)}`, accountId: rule.accountId }];
+  }));
+}
+
+type Loaded = {
+  readonly accounts: readonly Account[];
+  readonly unavailable: readonly { readonly connectionId: string; readonly kind: string; readonly message: string }[];
+};
+
+/**
+ * The checks every spending total runs once the accounts are loaded, in
+ * order: an unavailable connection, mixed currencies, a `match` naming an
+ * account that is not connected. On success, the one currency.
+ */
+export function spendingGuards(
+  log: ToolDeps["log"],
+  startedAt: number,
+  loaded: Loaded,
+  match: RawTransactionMatch | undefined,
+): { readonly ok: true; readonly currency: string } | { readonly ok: false; readonly result: CallToolResult } {
+  const unavailable = unavailableRefusal(loaded.unavailable);
+  if (unavailable !== null) {
+    return { ok: false, result: finishToolError(log, startedAt, unavailable.message, unavailable.fields) };
+  }
+  const currency = oneCurrency(loaded.accounts);
+  if (currency === null) {
+    return { ok: false, result: currencyError(log, startedAt, loaded.accounts) };
+  }
+  const accountRefusal = matchAccountRefusal(match, loaded.accounts);
+  if (accountRefusal !== null) {
+    return { ok: false, result: finishToolError(log, startedAt, accountRefusal, { outcome: "invalid-input" }) };
+  }
+  return { ok: true, currency };
 }

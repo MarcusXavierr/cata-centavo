@@ -11,6 +11,7 @@ import type { Bill } from "./bill.ts";
 import type { TaxonomyId } from "./taxonomy-tree.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
+import type { TransactionMatch } from "./transaction-match.ts";
 import type { InvestmentPosition } from "./investment.ts";
 import type { LoanContract } from "./loan.ts";
 import type { InvestmentHistory } from "./investment-movement.ts";
@@ -157,6 +158,8 @@ export type TransactionFilter = {
   readonly accountType?: Account["type"];
   readonly accountSubtype?: string;
   readonly search?: TransactionSearch;
+  /** ANDed with every other field; normalized by `normalizeMatch` (ADR-0015). */
+  readonly match?: TransactionMatch;
   readonly limit?: number;
   readonly after?: { readonly localDate: string; readonly id: string };
 };

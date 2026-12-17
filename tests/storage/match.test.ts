@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { TransactionFilter } from "../../src/core/contracts.ts";
+import type { Transaction } from "../../src/core/transaction.ts";
+import { normalizeMatch, type RawTransactionMatch } from "../../src/core/transaction-match.ts";
+import { openDatabase } from "../../src/storage/db.ts";
+import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
+import { createTransactionStore } from "../../src/storage/transactions.ts";
+import { fakeLogger } from "../fakes/fake-logger.ts";
+import { tx } from "../fakes/transaction-builder.ts";
+
+/**
+ * Bank rows carry a document and a payment method and never an MCC; card rows
+ * carry an MCC and never the other two. That split is the real data's, and it
+ * is what makes a naive `NOT (…)` drop rows.
+ */
+function bank(id: string, day: number, amountCents: number, fields: Partial<Transaction>): Transaction {
+  const localDate = `2026-05-${String(day).padStart(2, "0")}`;
+  return tx({ id, accountId: "acc-bank", localDate, occurredAt: `${localDate}T15:00:00.000Z`, amountCents, ...fields });
+}
+
+function card(id: string, day: number, amountCents: number, fields: Partial<Transaction>): Transaction {
+  return bank(id, day, amountCents, { accountId: "acc-card", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", ...fields });
+}
+
+const ROWS: readonly Transaction[] = [
+  bank("b-branch1", 10, -2_000, { descriptionNorm: "PIX ENVIADO LOJA A", document: "12345678000190", paymentMethod: "PIX", categoryId: "05000000" }),
+  bank("b-branch2", 11, -3_000, { descriptionNorm: "TED ENVIADA LOJA B", document: "12345678000271", paymentMethod: "TED", categoryId: "05000000" }),
+  bank("b-other", 12, -5_000, { descriptionNorm: "PIX ENVIADO OUTRA", document: "12345679000100", paymentMethod: "PIX", categoryId: "05000000" }),
+  bank("b-cpf", 13, -1_500, { descriptionNorm: "PIX ENVIADO PESSOA", document: "12345678901", paymentMethod: "PIX", categoryId: "05000000" }),
+  bank("b-ifood-pix", 14, -6_000, { descriptionNorm: "PIX ENVIADO IFOOD", document: "55555555000155", paymentMethod: "PIX", categoryId: "05000000" }),
+  bank("b-acai", 15, -1_200, { descriptionNorm: "ACAI DO ZE", paymentMethod: "BOLETO", categoryId: "11010000" }),
+  bank("b-uncat", 16, -1_000, { descriptionNorm: "SEM CATEGORIA", categoryId: null }),
+  bank("b-uber", 17, -2_500, { descriptionNorm: "UBER *TRIP", categoryId: "19010000" }),
+  bank("b-late", 30, -900, { descriptionNorm: "PADARIA", paymentMethod: "PIX", categoryId: "11000000" }),
+  card("c-ifood", 20, -4_500, { descriptionNorm: "IFOOD *RESTAURANTE X", mcc: "5812", categoryId: "11020000" }),
+  card("c-vet", 21, -7_000, { descriptionNorm: "PETSHOP", mcc: "742", categoryId: "99999999" }),
+  card("c-99pop", 22, -1_800, { descriptionNorm: "99 POP CORRIDA", mcc: "4121", categoryId: "19010000" }),
+  card("c-mercado", 23, -8_000, { descriptionNorm: "IFOOD MERCADO", mcc: "5411", categoryId: "11010000" }),
+];
+
+const WIDE: TransactionFilter = { accountIds: ["acc-bank", "acc-card"], from: "2026-01-01", to: "2026-12-31" };
+
+function storeWithRows() {
+  const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+  const store = createTransactionStore(db, fakeLogger());
+  store.replaceAccount("acc-bank", "conn-1", ROWS.filter((row) => row.accountId === "acc-bank"), null);
+  store.replaceAccount("acc-card", "conn-1", ROWS.filter((row) => row.accountId === "acc-card"), null);
+  return { db, store };
+}
+
+/** The match as the tool boundary hands it to storage: normalized. */
+function matching(raw: RawTransactionMatch, filter: Partial<TransactionFilter> = {}): TransactionFilter {
+  return { ...WIDE, ...filter, match: normalizeMatch(raw) };
+}
+
+function sortedIds(rows: readonly { readonly id: string }[]): readonly string[] {
+  return rows.map((row) => row.id).sort();
+}
+
+describe("match: each condition kind selects the rows it names", () => {
+  const { store } = storeWithRows();
+  const CASES: readonly { readonly name: string; readonly match: RawTransactionMatch; readonly expected: readonly string[] }[] = [
+    { name: "cnpjRoot matches every branch of one company, and neither a neighbour nor a CPF with the same digits", match: { any: [{ cnpjRoot: "12.345.678" }] }, expected: ["b-branch1", "b-branch2"] },
+    { name: "document matches one CNPJ exactly", match: { any: [{ document: "12.345.678/0001-90" }] }, expected: ["b-branch1"] },
+    { name: "document matches a CPF", match: { any: [{ document: "123.456.789-01" }] }, expected: ["b-cpf"] },
+    { name: "text matches the normalized description without accents", match: { any: [{ text: "Açaí" }] }, expected: ["b-acai"] },
+    { name: "regex reads the normalized description, ignoring case", match: { any: [{ regex: "^uber|99 ?pop" }] }, expected: ["b-uber", "c-99pop"] },
+    { name: "regex ignores accents in the pattern", match: { any: [{ regex: "açaí" }] }, expected: ["b-acai"] },
+    { name: "mcc with a leading zero matches the stored code", match: { any: [{ mcc: "0742" }] }, expected: ["c-vet"] },
+    { name: "mcc as stored", match: { any: [{ mcc: "742" }] }, expected: ["c-vet"] },
+    { name: "paymentMethod in any case", match: { any: [{ paymentMethod: "pix" }] }, expected: ["b-branch1", "b-cpf", "b-ifood-pix", "b-late", "b-other"] },
+    { name: "accountType", match: { any: [{ accountType: "CREDIT" }] }, expected: ["c-99pop", "c-ifood", "c-mercado", "c-vet"] },
+    { name: "accountId", match: { any: [{ accountId: "acc-card" }] }, expected: ["c-99pop", "c-ifood", "c-mercado", "c-vet"] },
+    { name: "amount bounds, both inclusive", match: { any: [{ amount: { minAmountCents: -5_000, maxAmountCents: -1_000 } }] }, expected: ["b-acai", "b-branch1", "b-branch2", "b-cpf", "b-other", "b-uber", "b-uncat", "c-99pop", "c-ifood"] },
+    { name: "a lower amount bound alone", match: { any: [{ amount: { minAmountCents: -1_200 } }] }, expected: ["b-acai", "b-late", "b-uncat"] },
+    { name: "an upper amount bound alone", match: { any: [{ amount: { maxAmountCents: -7_000 } }] }, expected: ["c-mercado", "c-vet"] },
+    { name: "a category group matches its subcategories", match: { any: [{ category: "11000000" }] }, expected: ["b-acai", "b-late", "c-ifood", "c-mercado"] },
+    { name: "a subcategory matches only itself", match: { any: [{ category: "11020000" }] }, expected: ["c-ifood"] },
+    { name: "none matches what nothing categorized", match: { any: [{ category: "none" }] }, expected: ["b-uncat"] },
+    { name: "the conditions of one rule are ANDed", match: { any: [{ regex: "ifood", paymentMethod: "PIX" }] }, expected: ["b-ifood-pix"] },
+    { name: "the rules are ORed", match: { any: [{ mcc: "742" }, { text: "uber" }] }, expected: ["b-uber", "c-vet"] },
+    { name: "an exclude removes what it catches", match: { any: [{ regex: "ifood" }], exclude: [{ text: "ifood mercado" }] }, expected: ["b-ifood-pix", "c-ifood"] },
+    { name: "two excludes each remove their rows", match: { any: [{ accountType: "CREDIT" }], exclude: [{ mcc: "742" }, { mcc: "4121" }] }, expected: ["c-ifood", "c-mercado"] },
+    { name: "an exclude rule removes only when all its conditions hold", match: { any: [{ regex: "ifood" }], exclude: [{ regex: "ifood", paymentMethod: "PIX" }] }, expected: ["c-ifood", "c-mercado"] },
+    { name: "a rule that matches nothing", match: { any: [{ text: "nothing like this" }] }, expected: [] },
+  ];
+
+  for (const { name, match, expected } of CASES) {
+    it(name, () => {
+      assert.deepEqual(sortedIds(store.query(matching(match))), expected);
+    });
+  }
+});
+
+describe("match: exclusions keep rows whose column is empty", () => {
+  const { store } = storeWithRows();
+
+  it("keeps the iFood card row, which has no payment method, when PIX is excluded", () => {
+    const rows = store.query(matching({ any: [{ regex: "ifood" }], exclude: [{ paymentMethod: "PIX" }] }));
+    assert.deepEqual(sortedIds(rows), ["c-ifood", "c-mercado"]);
+  });
+
+  it("keeps card rows, which have no document, when a CNPJ root is excluded", () => {
+    const rows = store.query(matching({ any: [{ amount: { maxAmountCents: 0 } }], exclude: [{ cnpjRoot: "12345678" }] }));
+    assert.deepEqual(sortedIds(rows), ["b-acai", "b-cpf", "b-ifood-pix", "b-late", "b-other", "b-uber", "b-uncat", "c-99pop", "c-ifood", "c-mercado", "c-vet"]);
+  });
+
+  it("keeps bank rows, which have no MCC, when an MCC is excluded", () => {
+    const rows = store.query(matching({ any: [{ regex: "ifood" }], exclude: [{ mcc: "5411" }] }));
+    assert.deepEqual(sortedIds(rows), ["b-ifood-pix", "c-ifood"]);
+  });
+
+  it("keeps rows with no document when a document is excluded", () => {
+    const rows = store.query(matching({ any: [{ regex: "ifood" }], exclude: [{ document: "55555555000155" }] }));
+    assert.deepEqual(sortedIds(rows), ["c-ifood", "c-mercado"]);
+  });
+
+  it("keeps uncategorized rows when a category is excluded", () => {
+    const rows = store.query(matching({ any: [{ accountId: "acc-bank" }], exclude: [{ category: "05000000" }] }));
+    assert.deepEqual(sortedIds(rows), ["b-acai", "b-late", "b-uber", "b-uncat"]);
+  });
+});
+
+describe("match: ANDed with the other filters", () => {
+  const { store } = storeWithRows();
+
+  it("narrows by categories", () => {
+    const rows = store.query(matching({ any: [{ accountType: "CREDIT" }, { paymentMethod: "PIX" }] }, { categories: ["11000000"] }));
+    assert.deepEqual(sortedIds(rows), ["b-late", "c-ifood", "c-mercado"]);
+  });
+
+  it("binds the category and match parameters in the order they appear", () => {
+    const rows = store.query(matching({ any: [{ mcc: "5812" }] }, { categories: ["11000000"] }));
+    assert.deepEqual(sortedIds(rows), ["c-ifood"]);
+  });
+
+  it("narrows by search and minAmountCents", () => {
+    const rows = store.query(matching({ any: [{ accountType: "CREDIT" }] }, { search: { kind: "text", term: "IFOOD" }, minAmountCents: -5_000 }));
+    assert.deepEqual(sortedIds(rows), ["c-ifood"]);
+  });
+
+  it("applies limit after the match: the two newest matching rows", () => {
+    const rows = store.query(matching({ any: [{ accountType: "CREDIT" }] }, { limit: 2 }));
+    assert.deepEqual(rows.map((row) => row.id), ["c-mercado", "c-99pop"]);
+  });
+
+  it("pages by keyset after the match", () => {
+    const rows = store.query(matching({ any: [{ accountType: "CREDIT" }] }, { after: { localDate: "2026-05-22", id: "c-99pop" } }));
+    assert.deepEqual(rows.map((row) => row.id), ["c-vet", "c-ifood"]);
+  });
+});
+
+describe("match: the regex function", () => {
+  it("fails the query on a pattern the policy refuses, instead of running it", () => {
+    const { store } = storeWithRows();
+    assert.throws(() => store.query({ ...WIDE, match: { any: [{ regex: "(a+)+$" }] } }), /Refused regex "\(a\+\)\+\$": uses a nested quantifier/u);
+  });
+
+  it("survives a second store on the same connection", () => {
+    const { db } = storeWithRows();
+    const second = createTransactionStore(db, fakeLogger());
+    assert.deepEqual(sortedIds(second.query(matching({ any: [{ regex: "^uber" }] }))), ["b-uber"]);
+  });
+});

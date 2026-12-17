@@ -1,0 +1,86 @@
+import type { ConditionKind, ConditionValues, MatchRule, TransactionMatch } from "../core/transaction-match.ts";
+import { CONDITION_KINDS } from "../core/transaction-match.ts";
+import { categoryCondition } from "./category-filter.ts";
+import { MATCH_REGEXP } from "./regexp-function.ts";
+
+/** A piece of SQL and the parameters it binds, in order. */
+export type SqlFragment = { readonly sql: string; readonly parameters: readonly (string | number)[] };
+
+type ConditionSql = { readonly [Kind in ConditionKind]: (value: ConditionValues[Kind]) => SqlFragment };
+
+/**
+ * What each condition means, in SQL over the derived row (outside the CTE, so
+ * a category compares the derived value). The only place a condition is
+ * defined: the preview reads these same fragments back as flags.
+ */
+const CONDITION_SQL: ConditionSql = {
+  category: (value) => categoryCondition([value]),
+  document: (value) => ({ sql: "document = ?", parameters: [value] }),
+  cnpjRoot: (value) => ({ sql: "length(document) = 14 AND substr(document, 1, 8) = ?", parameters: [value] }),
+  text: (value) => ({ sql: "instr(description_norm, ?) > 0", parameters: [value] }),
+  regex: (value) => ({ sql: `${MATCH_REGEXP}(?, description_norm) = 1`, parameters: [value] }),
+  accountId: (value) => ({ sql: "account_id = ?", parameters: [value] }),
+  accountType: (value) => ({ sql: "account_type = ?", parameters: [value] }),
+  paymentMethod: (value) => ({ sql: "payment_method = ?", parameters: [value] }),
+  mcc: (value) => ({ sql: "mcc = ?", parameters: [value] }),
+  amount: amountSql,
+};
+
+function amountSql(range: ConditionValues["amount"]): SqlFragment {
+  const clauses: string[] = [];
+  const parameters: number[] = [];
+  if (range.minAmountCents !== undefined) {
+    clauses.push("amount_cents >= ?");
+    parameters.push(range.minAmountCents);
+  }
+  if (range.maxAmountCents !== undefined) {
+    clauses.push("amount_cents <= ?");
+    parameters.push(range.maxAmountCents);
+  }
+  return { sql: clauses.join(" AND "), parameters };
+}
+
+/**
+ * One condition as `0` or `1`, never `NULL`. A bank row has no MCC and a card
+ * row no payment method, so a bare comparison is `NULL` there, and
+ * `NOT (payment_method = 'PIX')` would drop every card row from an exclusion.
+ */
+function conditionSql<Kind extends ConditionKind>(kind: Kind, value: ConditionValues[Kind]): SqlFragment {
+  const fragment = CONDITION_SQL[kind](value);
+  return { sql: `COALESCE((${fragment.sql}), 0)`, parameters: fragment.parameters };
+}
+
+/** A rule's conditions in `CONDITION_KINDS` order, the order `conditionLayout` gives them. */
+export function ruleFragments(rule: MatchRule): readonly SqlFragment[] {
+  return CONDITION_KINDS.flatMap((kind) => presentFragment(rule, kind));
+}
+
+function presentFragment<Kind extends ConditionKind>(rule: MatchRule, kind: Kind): readonly SqlFragment[] {
+  const value = rule[kind];
+  if (value === undefined) {
+    return [];
+  }
+  return [conditionSql(kind, value)];
+}
+
+/** The rows any rule catches and no exclude rule catches: `(r0 OR r1 …) AND NOT (e0 OR …)`. */
+export function matchCondition(match: TransactionMatch): SqlFragment {
+  const caught = anyOf(match.any);
+  const exclude = match.exclude ?? [];
+  if (exclude.length === 0) {
+    return caught;
+  }
+  const excluded = anyOf(exclude);
+  return { sql: `${caught.sql} AND NOT ${excluded.sql}`, parameters: [...caught.parameters, ...excluded.parameters] };
+}
+
+function anyOf(rules: readonly MatchRule[]): SqlFragment {
+  return joined(rules.map((rule) => joined(ruleFragments(rule), " AND ")), " OR ");
+}
+
+function joined(fragments: readonly SqlFragment[], operator: string): SqlFragment {
+  return {
+    sql: `(${fragments.map((fragment) => fragment.sql).join(operator)})`,
+    parameters: fragments.flatMap((fragment) => fragment.parameters),
+  };
+}

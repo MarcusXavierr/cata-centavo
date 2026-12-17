@@ -960,3 +960,31 @@ describe("the descriptions explain money set aside", () => {
     assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /Interest and dividends \(`03060000`\) still count as `received`/u);
   });
 });
+
+describe("the match descriptions", () => {
+  const descriptions = {
+    summarizeTransactions: SUMMARIZE_TRANSACTIONS_DESCRIPTION,
+    listTransactions: LIST_TRANSACTIONS_DESCRIPTION,
+    compareSpending: COMPARE_SPENDING_DESCRIPTION,
+  };
+
+  for (const [name, description] of Object.entries(descriptions)) {
+    it(`${name} explains match, its rules and its exclusions`, () => {
+      assert.match(description, /`match`/u);
+      assert.match(description, /`exclude`/u);
+      assert.match(description, /only exist on bank rows/u);
+      assert.match(description, /backreferences, lookarounds and nested quantifiers/u);
+      assert.doesNotMatch(description, new RegExp(["get", "Transactions"].join(""), "u"));
+    });
+  }
+
+  for (const [name, description] of [["summarizeTransactions", SUMMARIZE_TRANSACTIONS_DESCRIPTION], ["compareSpending", COMPARE_SPENDING_DESCRIPTION]] as const) {
+    it(`${name} says when to reach for a match`, () => {
+      assert.match(description, /- You need a total that one filter cannot express/u);
+    });
+  }
+
+  it("listTransactions binds the cursor to the match too", () => {
+    assert.match(LIST_TRANSACTIONS_DESCRIPTION, /The cursor belongs to the exact filters used for the request, `search` and `match` included\./u);
+  });
+});

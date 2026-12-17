@@ -37,6 +37,16 @@ describe("transaction cursor", () => {
     assert.equal(decodeCursor(cursor, { ...FILTER, search: { kind: "text", term: "IFOOD" } }).ok, true);
   });
 
+  it("binds a cursor to its match, rule order included", () => {
+    const delivery = { any: [{ category: "11020000" as const }, { regex: "ifood" }], exclude: [{ text: "IFOOD MERCADO" }] };
+    const cursor = encodeCursor({ localDate: "2026-06-15", id: "t-1" }, { ...FILTER, match: delivery });
+
+    assert.equal(decodeCursor(cursor, { ...FILTER, match: { ...delivery, any: [{ regex: "ifood" }, { category: "11020000" }] } }).ok, false);
+    assert.equal(decodeCursor(cursor, { ...FILTER, match: { any: delivery.any } }).ok, false);
+    assert.equal(decodeCursor(cursor, FILTER).ok, false);
+    assert.equal(decodeCursor(cursor, { ...FILTER, match: { exclude: [{ text: "IFOOD MERCADO" }], any: [{ category: "11020000" }, { regex: "ifood" }] } }).ok, true);
+  });
+
   it("accepts a cursor when only the page size changed", () => {
     const cursor = encodeCursor({ localDate: "2026-06-15", id: "t-1" }, { ...FILTER, limit: 10 });
 
