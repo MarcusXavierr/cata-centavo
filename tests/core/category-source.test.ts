@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   BRANCHES,
   IDENTITY_CATEGORY,
+  isManualCategory,
   resolveCategory,
   type CategorySource,
   type DerivedColumns,
@@ -121,4 +122,22 @@ describe("the identity branch", () => {
   it("resolves to Same person transfer", () => {
     assert.equal(IDENTITY_CATEGORY, "04000000");
   });
+});
+
+describe("isManualCategory", () => {
+  const CASES: readonly { readonly source: CategorySource | null; readonly manual: boolean }[] = [
+    { source: "override", manual: true },
+    { source: "counterparty", manual: true },
+    { source: "identity", manual: false },
+    { source: "pluggy", manual: false },
+    { source: "learned", manual: false },
+    { source: "mcc", manual: false },
+    { source: null, manual: false },
+  ];
+
+  for (const { source, manual } of CASES) {
+    it(`tells whether ${String(source)} is a correction the user made: ${String(manual)}`, () => {
+      assert.equal(isManualCategory({ categorySrc: source }), manual);
+    });
+  }
 });

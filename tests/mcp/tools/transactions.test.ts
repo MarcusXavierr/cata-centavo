@@ -945,3 +945,18 @@ describe("subcategories count card spending by bill like categories do (#41, #44
     assert.deepEqual(payload.periodB["withoutSubcategory"], [{ category: "19000000", label: "Transporte", count: 2, spent: "100.00" }]);
   });
 });
+
+describe("the descriptions explain money set aside", () => {
+  for (const [name, description] of [["summarizeTransactions", SUMMARIZE_TRANSACTIONS_DESCRIPTION], ["compareSpending", COMPARE_SPENDING_DESCRIPTION]] as const) {
+    it(`${name} says saved is not spending and is omitted when nothing was set aside`, () => {
+      assert.match(description, /`saved`/u);
+      assert.match(description, /not spending/u);
+      assert.match(description, /omitted when nothing was set aside/u);
+      assert.doesNotMatch(description, new RegExp(["get", "Transactions"].join(""), "u"));
+    });
+  }
+
+  it("summarizeTransactions keeps interest and dividends in received", () => {
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /Interest and dividends \(`03060000`\) still count as `received`/u);
+  });
+});

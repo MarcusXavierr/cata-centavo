@@ -33,6 +33,18 @@ const REPORTED: Readonly<Record<Branch, CategorySource>> = {
   mcc: "mcc",
 };
 
+/** The sources a user wrote: a correction of one row, or of every row of a counterparty. */
+const MANUAL_SOURCES: ReadonlySet<CategorySource> = new Set<CategorySource>(["override", "counterparty"]);
+
+/**
+ * A correction the user made, by row or by counterparty, wins over anything
+ * derived from the row itself, such as the savings-pot code or a match between
+ * two rows.
+ */
+export function isManualCategory(row: Pick<ResolvedCategory, "categorySrc">): boolean {
+  return row.categorySrc !== null && MANUAL_SOURCES.has(row.categorySrc);
+}
+
 /** What one branch knows about a row: its group, and the finest id below it when it knows one. */
 export type BranchColumns = { readonly group: string | null; readonly leaf: string | null };
 

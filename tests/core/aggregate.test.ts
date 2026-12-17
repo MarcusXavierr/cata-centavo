@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { aggregate, GROUP_BY, groupLimit, groupName, groupRows, type TransactionGroup } from "../../src/core/aggregate.ts";
+import { aggregate, GROUP_BY, groupLimit, groupName, groupRows, type CountedTransaction, type TransactionGroup } from "../../src/core/aggregate.ts";
+import type { CategorySource } from "../../src/core/category-source.ts";
+import { subcategoryGaps } from "../../src/core/subcategory-coverage.ts";
 import { CATEGORIES } from "../../src/core/category.ts";
 import { TAXONOMY } from "../../src/core/taxonomy-tree.ts";
 import { derived } from "../fakes/transaction-builder.ts";
@@ -362,5 +364,162 @@ describe("groupName", () => {
 
   it("leaves the other axes unnamed", () => {
     assert.equal(groupName(GROUP_BY.merchant, [derived({ counterpartyName: "SOMEONE" })]), null);
+  });
+});
+
+describe("money set aside: a period without any", () => {
+  const ROWS = [
+    derived({ id: "groceries", categoryId: "11000000", amountCents: -20_000 }),
+    derived({ id: "pix-friend", categoryId: "05060000", amountCents: -2_500, operationType: "PIX" }),
+    derived({ id: "dividends", categoryId: "03060000", amountCents: 1_234 }),
+    derived({ id: "salary", categoryId: "01000000", amountCents: 500_000 }),
+    derived({ id: "own", categoryId: "04000000", amountCents: -7_000 }),
+  ];
+
+  it("keeps spent, received, group totals and group order as they were", () => {
+    const result = aggregate(ROWS, TODAY);
+
+    assert.equal(result.spentCents, 22_500);
+    assert.equal(result.receivedCents, 501_234);
+    assert.deepEqual(result.groups.map((group) => [groupKey(group), group.totalCents]), [
+      ["01000000", 500_000],
+      ["11000000", -20_000],
+      ["04000000", -7_000],
+      ["05000000", -2_500],
+      ["03000000", 1_234],
+    ]);
+  });
+
+  it("counts interest and dividends as income, and a fee filed there as spending", () => {
+    const result = aggregate([
+      derived({ id: "dividends", categoryId: "03060000", amountCents: 1_234 }),
+      derived({ id: "fee", categoryId: "03060000", amountCents: -99 }),
+    ], TODAY);
+
+    assert.equal(result.receivedCents, 1_234);
+    assert.equal(result.spentCents, 99);
+  });
+});
+
+const POT = "TRANSFERENCIA_SALDO_RESERVADO";
+
+function savedOf(rows: readonly CountedTransaction[], groupBy: (typeof GROUP_BY)[keyof typeof GROUP_BY] = GROUP_BY.category) {
+  const result = aggregate(rows, TODAY, groupBy);
+  return { spent: result.spentCents, received: result.receivedCents, deposited: result.saved.depositedCents, withdrawn: result.saved.withdrawnCents, result };
+}
+
+describe("money set aside counts as saved", () => {
+  const LEAVES = ["03000000", "03010000", "03020000", "03030000", "03040000", "03050000", "03070000"];
+  for (const id of LEAVES) {
+    it(`saves money put into or taken out of ${id}, by sign`, () => {
+      const { spent, received, deposited, withdrawn } = savedOf([
+        derived({ id: "in", categoryId: id, amountCents: -10_000 }),
+        derived({ id: "out", categoryId: id, amountCents: 4_000 }),
+      ]);
+
+      assert.deepEqual({ spent, received, deposited, withdrawn }, { spent: 0, received: 0, deposited: 10_000, withdrawn: 4_000 });
+    });
+  }
+
+  it("saves a card row filed under Investimentos in both card modes", () => {
+    const rows: readonly CountedTransaction[] = [
+      { ...derived({ id: "card", accountType: "CREDIT", categoryId: "03020000", amountCents: -7_000 }), billMonth: "2026-06" },
+    ];
+    for (const groupBy of [GROUP_BY.category, GROUP_BY.month]) {
+      const { spent, deposited } = savedOf(rows, groupBy);
+      assert.deepEqual({ spent, deposited }, { spent: 0, deposited: 7_000 });
+    }
+    const { spent, deposited } = savedOf([derived({ id: "card", accountType: "CREDIT", categoryId: "03020000", amountCents: -7_000 })], GROUP_BY.month);
+    assert.deepEqual({ spent, deposited }, { spent: 0, deposited: 7_000 });
+  });
+
+  const DERIVED_SOURCES: readonly (CategorySource | null)[] = ["pluggy", "identity", "learned", "mcc", null];
+  for (const source of DERIVED_SOURCES) {
+    it(`saves a pot row whose category came from ${String(source)}, even an own transfer`, () => {
+      const { deposited, withdrawn, spent, received } = savedOf([
+        derived({ id: "pot-in", categoryId: "05060000", category: "05000000", categorySrc: source, subcategory: "05060000", operationType: POT, amountCents: -3_000 }),
+        derived({ id: "pot-out", categoryId: "04000000", category: "04000000", categorySrc: source, subcategory: null, operationType: POT, amountCents: 1_000 }),
+      ]);
+
+      assert.deepEqual({ spent, received, deposited, withdrawn }, { spent: 0, received: 0, deposited: 3_000, withdrawn: 1_000 });
+    });
+  }
+
+  const MANUAL: readonly CategorySource[] = ["override", "counterparty"];
+  for (const source of MANUAL) {
+    it(`lets a ${source} correction decide a pot row through the normal rules`, () => {
+      const pot = { operationType: POT, categoryId: "05060000", categorySrc: source, subcategory: null } as const;
+      const spentRow = savedOf([derived({ ...pot, id: "a", category: "11000000", amountCents: -3_000 })]);
+      const ownRow = savedOf([derived({ ...pot, id: "b", category: "04000000", amountCents: -3_000 })]);
+      const investedRow = savedOf([derived({ ...pot, id: "c", category: "03000000", amountCents: -3_000 })]);
+
+      assert.deepEqual([spentRow.spent, spentRow.deposited], [3_000, 0]);
+      assert.deepEqual([ownRow.spent, ownRow.received, ownRow.deposited, ownRow.withdrawn], [0, 0, 0, 0]);
+      assert.deepEqual([investedRow.spent, investedRow.deposited], [0, 3_000]);
+    });
+  }
+
+  it("adds nothing for a zero-amount pot row", () => {
+    const { result } = savedOf([derived({ categoryId: "05060000", operationType: POT, amountCents: 0 })]);
+
+    assert.deepEqual(result.saved, { depositedCents: 0, withdrawnCents: 0 });
+    assert.equal(result.groups[0]?.count, 1);
+  });
+
+  it("does not take a code that only looks like the pot's for one", () => {
+    for (const operationType of ["transferencia_saldo_reservado", `${POT} `]) {
+      assert.equal(savedOf([derived({ categoryId: "05060000", operationType, amountCents: -3_000 })]).spent, 3_000);
+    }
+  });
+
+  it("keeps a future pot or investment row in upcoming, not in saved", () => {
+    const { result } = savedOf([
+      derived({ id: "pot", localDate: "2026-07-02", categoryId: "05060000", operationType: POT, amountCents: -3_000 }),
+      derived({ id: "cdb", localDate: "2026-07-03", categoryId: "03000000", amountCents: -5_000 }),
+    ]);
+
+    assert.deepEqual(result.saved, { depositedCents: 0, withdrawnCents: 0 });
+    assert.deepEqual(result.upcoming, { totalCents: -8_000, count: 2 });
+  });
+
+  it("carries saved in each group, and the groups add up to the totals", () => {
+    const { result } = savedOf([
+      derived({ id: "cdb", categoryId: "03000000", amountCents: -50_000 }),
+      derived({ id: "pot", categoryId: "05060000", operationType: POT, amountCents: 2_000 }),
+      derived({ id: "food", categoryId: "11000000", amountCents: -1_000 }),
+    ]);
+    const byKey = new Map(result.groups.map((group) => [groupKey(group), group]));
+
+    assert.deepEqual([byKey.get("03000000")?.savedDepositedCents, byKey.get("03000000")?.savedWithdrawnCents], [50_000, 0]);
+    assert.deepEqual([byKey.get("05000000")?.savedDepositedCents, byKey.get("05000000")?.savedWithdrawnCents], [0, 2_000]);
+    assert.deepEqual([byKey.get("11000000")?.savedDepositedCents, byKey.get("11000000")?.spentCents], [0, 1_000]);
+    assert.deepEqual(result.saved, { depositedCents: 50_000, withdrawnCents: 2_000 });
+    assert.equal(byKey.get("03000000")?.totalCents, -50_000, "a group total stays the signed sum of its rows");
+  });
+
+  it("folds the saved money of capped merchants into Outros", () => {
+    const leaders = Array.from({ length: 20 }, (_, index) => derived({ id: `lead-${index}`, descriptionNorm: `LEADER ${String(index).padStart(2, "0")}`, amountCents: -100_000 }));
+    const savers = [
+      derived({ id: "cdb", descriptionNorm: "APLICACAO CDB", categoryId: "03000000", amountCents: -700 }),
+      derived({ id: "pot", descriptionNorm: "DINHEIRO RETIRADO", categoryId: "05060000", operationType: POT, amountCents: 300 }),
+    ];
+    const result = aggregate([...leaders, ...savers], TODAY, GROUP_BY.merchant);
+    const others = result.groups.at(-1);
+
+    assert.ok(others?.kind === "others");
+    assert.deepEqual([others.savedDepositedCents, others.savedWithdrawnCents], [700, 300]);
+    assert.deepEqual(result.saved, { depositedCents: 700, withdrawnCents: 300 });
+  });
+
+  it("reports the same saved totals from groupRows as from aggregate", () => {
+    const rows = [derived({ id: "cdb", categoryId: "03000000", amountCents: -5_000 }), derived({ id: "out", categoryId: "03000000", amountCents: 1_000 })];
+
+    assert.deepEqual(groupRows(rows, TODAY).saved, aggregate(rows, TODAY).saved);
+  });
+
+  it("keeps a saved row out of the subcategory gaps' spending", () => {
+    assert.deepEqual(subcategoryGaps([derived({ id: "cdb", categoryId: "03000000", amountCents: -5_000 })], TODAY), [
+      { category: "03000000", count: 1, spentCents: 0 },
+    ]);
   });
 });

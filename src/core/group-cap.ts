@@ -6,6 +6,9 @@ export const GROUP_CAP = 20;
 export type GroupMoney = {
   readonly spentCents: number;
   readonly receivedCents: number;
+  /** Money set aside in investments or savings pots, and money taken back out, as magnitudes (ADR-0013). */
+  readonly savedDepositedCents: number;
+  readonly savedWithdrawnCents: number;
   /** Signed sum of every row, upcoming and self-transfers included. */
   readonly totalCents: number;
   readonly count: number;
@@ -33,8 +36,13 @@ export type GroupState = {
   readonly rows: DerivedTransaction[];
   spentCents: number;
   receivedCents: number;
+  savedDepositedCents: number;
+  savedWithdrawnCents: number;
   totalCents: number;
 };
+
+/** The money fields a group sums, which is every field the others bucket must carry too. */
+type MoneyField = "spentCents" | "receivedCents" | "savedDepositedCents" | "savedWithdrawnCents" | "totalCents";
 
 /**
  * Keeps the first `limit` of already ordered groups and folds the rest into a
@@ -66,19 +74,27 @@ function nameOf(group: GroupState, name: (rows: readonly DerivedTransaction[]) =
 }
 
 function toOthersGroup(folded: readonly GroupState[]): OthersGroup {
-  const sum = (field: "spentCents" | "receivedCents" | "totalCents"): number => folded.reduce((total, group) => total + group[field], 0);
-  const merged = { spentCents: sum("spentCents"), receivedCents: sum("receivedCents"), totalCents: sum("totalCents") };
+  const sum = (field: MoneyField): number => folded.reduce((total, group) => total + group[field], 0);
+  const merged = {
+    spentCents: sum("spentCents"),
+    receivedCents: sum("receivedCents"),
+    savedDepositedCents: sum("savedDepositedCents"),
+    savedWithdrawnCents: sum("savedWithdrawnCents"),
+    totalCents: sum("totalCents"),
+  };
   return { kind: "others", groupCount: folded.length, ...moneyOf(merged, folded.flatMap((group) => group.rows)) };
 }
 
 function moneyOf(
-  money: Pick<GroupState, "spentCents" | "receivedCents" | "totalCents">,
+  money: Pick<GroupState, MoneyField>,
   rows: readonly DerivedTransaction[],
 ): GroupMoney {
   const sampleRows = [...rows].sort(compareSampleRows).slice(0, 10);
   return {
     spentCents: money.spentCents,
     receivedCents: money.receivedCents,
+    savedDepositedCents: money.savedDepositedCents,
+    savedWithdrawnCents: money.savedWithdrawnCents,
     totalCents: money.totalCents,
     count: rows.length,
     sampleIds: sampleRows.map((row) => row.id),
