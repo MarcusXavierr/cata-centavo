@@ -4,7 +4,7 @@ One decision per file. An accepted record is never edited; a change of mind gets
 
 | Number | Title | Status |
 | --- | --- | --- |
-| [0001](0001-stack-and-architecture.md) | Stack, architecture and distribution | accepted (§14.1's loans-as-accounts part superseded by ADR-0004) |
+| [0001](0001-stack-and-architecture.md) | Stack, architecture and distribution | accepted (§14.1's loans-as-accounts part superseded by ADR-0004; §12.1's field table superseded by ADR-0021) |
 | [0002](0002-transaction-grouping-axes.md) | Group transactions by month, merchant, counterparty or account, with spent and received in every group | accepted |
 | [0003](0003-transaction-text-search.md) | Search transactions by normalized description or exact CPF/CNPJ in one `search` input | accepted |
 | [0004](0004-loans-are-contracts-not-accounts.md) | Loans are contracts reached through getLoans, not LOAN accounts | accepted |
@@ -23,3 +23,4 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0017](0017-let-a-deep-module-grow-to-500-lines.md) | Let a deep module grow to 500 lines before the file-size sensor warns | accepted |
 | [0018](0018-recognise-card-bill-payments-by-matching-the-connected-card.md) | Recognise a card bill payment by matching the checking debit to the connected card's credit (refines 0002 and 0011) | accepted |
 | [0019](0019-spending-groups-saved-matches-revalidated-and-projected.md) | Save spending groups as normalized matches in data.db, revalidate them on every read, and project the month from scheduled items plus the usual variable rest (refines 0015 and 0016) | accepted |
+| [0021](0021-carry-transaction-identity-on-measured-coverage.md) | Carry the card's last four, the merchant and the raw description to transaction details on measured coverage (refines 0001 §12.1 and supersedes its field table) | accepted |
