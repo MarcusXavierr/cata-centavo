@@ -4,6 +4,8 @@ import type { Account } from "../../core/account.ts";
 import { isCategoryFilterValue } from "../../core/taxonomy.ts";
 import type { TransactionFilter } from "../../core/contracts.ts";
 import { parseSearch } from "../../core/transaction-search.ts";
+import { normalizeMatch } from "../../core/transaction-match.ts";
+import { matchInput } from "./match-input.ts";
 
 const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be YYYY-MM-DD");
 const categoryInput = z.string().refine(isCategoryFilterValue, 'must be a category id from the tree, or "none" for uncategorized');
@@ -22,6 +24,7 @@ export const transactionFilterFields = z.object({
   accountType: z.enum(["BANK", "CREDIT", "INVESTMENT", "LOAN"]).optional(),
   accountSubtype: z.string().min(1).optional(),
   search: searchInput.optional(),
+  match: matchInput.optional(),
 });
 
 /** One date range on its own, checked the same way as the top-level one, so an error names the period it came from. */
@@ -65,7 +68,7 @@ export function toTransactionFilter(input: TransactionFilterInput, accounts: rea
   if (input.maxAmountCents !== undefined) {
     filter = { ...filter, maxAmountCents: input.maxAmountCents };
   }
-  return withSearch(withAccountFilters(filter, input), input.search);
+  return withMatch(withSearch(withAccountFilters(filter, input), input.search), input.match);
 }
 
 function withAccountFilters(filter: TransactionFilter, input: TransactionFilterInput): TransactionFilter {
@@ -86,4 +89,12 @@ function withSearch(filter: TransactionFilter, raw: string | undefined): Transac
     return filter;
   }
   return { ...filter, search };
+}
+
+/** The match in its canonical form, so SQL, the cursor fingerprint and a stored group all see one spelling. */
+function withMatch(filter: TransactionFilter, match: TransactionFilterInput["match"]): TransactionFilter {
+  if (match === undefined) {
+    return filter;
+  }
+  return { ...filter, match: normalizeMatch(match) };
 }

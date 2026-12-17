@@ -9,8 +9,9 @@ import { todayIn } from "../../core/date.ts";
 import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { cardsByInput, loadCycles, readSpendingPeriod, type SpendingPeriod } from "./spending-period.ts";
+import { MATCH_DESCRIPTION, MATCH_USE_WHEN } from "./match-input.ts";
 import { transactionFilterFields, validateRange, validationMessage } from "./transaction-input.ts";
-import { currencyError, messageOf, oneCurrency, unavailableRefusal } from "./transaction-guards.ts";
+import { messageOf, spendingGuards } from "./transaction-guards.ts";
 import { formatResponse } from "./transactions-format.ts";
 
 export { handleListTransactions, registerListTransactions, LIST_TRANSACTIONS_DESCRIPTION } from "./list-transactions.ts";
@@ -25,8 +26,11 @@ Use this tool when:
 - You need spending by subcategory (delivery, ride-hailing, streaming), by passing \`groupBy: "subcategory"\`, which also lists the subcategory ids you can filter on.
 - You need transaction ids to look at individual rows afterwards.
 - You need to know how much is still uncategorized, by passing \`categories: ["none"]\`.
+${MATCH_USE_WHEN}
 
-Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Money the user set aside is reported apart, as \`saved\` with \`deposited\`, \`withdrawn\` and \`net\` (deposited minus withdrawn): money put into or taken out of investments (category \`03000000\`) and savings pots. It is money the user kept, not spending or income, so never add it to \`spent\` or \`received\`. Interest and dividends (\`03060000\`) still count as \`received\`. \`saved\` appears at the top level and in each group, and is omitted when nothing was set aside. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. \`categories\` accepts any category id: a group such as \`19000000\` (Transportation) matches everything under it, and a subcategory such as \`19010000\` (Taxi and ride-hailing) matches only that. With \`groupBy: "subcategory"\` each group is a subcategory, and the rows of a group that have no subcategory form one group per parent labelled "(sem subcategoria)", so the groups still add up. When you filter or group by a subcategory, \`withoutSubcategory\` lists, per parent group, how many rows and how much spending have no subcategory in the range. A subcategory total is then a lower bound, so say so. An empty list means nothing is missing. Credit card spending is counted by bill by default (\`cardsBy: "bill"\`): each bill counts in the month most of its days fall in, not in the month it is due, so the bill from 9 Nov to 8 Dec is November's. This only applies to ranges of whole calendar months; pass the full month (e.g. \`2026-12-01\` to \`2026-12-31\`) even when it is still in progress. Each card's bill window is listed under \`cards\`, and the bill still open is marked \`partial\` with \`closesOn\`. Pass \`cardsBy: "date"\` when the user asks literally about purchase dates, such as what was bought between the 1st and the 5th. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks. If a connection's \`dataThrough\` ends before the period you asked about, or \`listSources\` reports it as stale, say so in the answer: that bank's days after \`dataThrough\` are missing from these totals.`;
+Returns: \`spent\` and \`received\` as positive amounts, and one group per key (category by default) with its own \`spent\` and \`received\`, a signed total, a count and up to ten sample ids. Summing the groups' \`spent\` gives the top-level \`spent\`, so never add up rows yourself. Transfers between the user's own accounts and credit card bill payments stay in their group's total and count but are excluded from \`spent\` and \`received\`, because moving money between your own accounts is not spending. Money the user set aside is reported apart, as \`saved\` with \`deposited\`, \`withdrawn\` and \`net\` (deposited minus withdrawn): money put into or taken out of investments (category \`03000000\`) and savings pots. It is money the user kept, not spending or income, so never add it to \`spent\` or \`received\`. Interest and dividends (\`03060000\`) still count as \`received\`. \`saved\` appears at the top level and in each group, and is omitted when nothing was set aside. Months come in calendar order; merchants, counterparties and accounts come largest spending first. Merchants and counterparties stop at the top 20, and the rest are summed into one last group labelled "Outros". Rows without a CPF/CNPJ, which includes every card purchase, share one "Sem contraparte" counterparty group. Instalments dated in the future are reported separately as \`upcoming\`. \`categories\` accepts any category id: a group such as \`19000000\` (Transportation) matches everything under it, and a subcategory such as \`19010000\` (Taxi and ride-hailing) matches only that. With \`groupBy: "subcategory"\` each group is a subcategory, and the rows of a group that have no subcategory form one group per parent labelled "(sem subcategoria)", so the groups still add up. When you filter or group by a subcategory, \`withoutSubcategory\` lists, per parent group, how many rows and how much spending have no subcategory in the range. A subcategory total is then a lower bound, so say so. An empty list means nothing is missing. Credit card spending is counted by bill by default (\`cardsBy: "bill"\`): each bill counts in the month most of its days fall in, not in the month it is due, so the bill from 9 Nov to 8 Dec is November's. This only applies to ranges of whole calendar months; pass the full month (e.g. \`2026-12-01\` to \`2026-12-31\`) even when it is still in progress. Each card's bill window is listed under \`cards\`, and the bill still open is marked \`partial\` with \`closesOn\`. Pass \`cardsBy: "date"\` when the user asks literally about purchase dates, such as what was bought between the 1st and the 5th. \`dataThrough\` states the most recent date each connection has actually supplied, which can trail its last sync by weeks. If a connection's \`dataThrough\` ends before the period you asked about, or \`listSources\` reports it as stale, say so in the answer: that bank's days after \`dataThrough\` are missing from these totals.
+
+${MATCH_DESCRIPTION}`;
 
 const summarizeTransactionsInput = transactionFilterFields.extend({
   groupBy: z.enum(GROUP_BY).optional(),
@@ -78,14 +82,9 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
 
   try {
     const loaded = await reader.load(deps.source.connections);
-    const unavailable = unavailableRefusal(loaded.unavailable);
-    if (unavailable !== null) {
-      return finishToolError(log, startedAt, unavailable.message, unavailable.fields);
-    }
-
-    const currency = oneCurrency(loaded.accounts);
-    if (currency === null) {
-      return currencyError(log, startedAt, loaded.accounts);
+    const guards = spendingGuards(log, startedAt, loaded, input.match);
+    if (!guards.ok) {
+      return guards.result;
     }
 
     const today = todayIn(deps.clock);
@@ -94,7 +93,7 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
       result: aggregate(period.rows, today, groupByOf(input)),
       groupBy: groupByOf(input),
       range: input,
-      currency,
+      currency: guards.currency,
       accounts: loaded.accounts,
       dataThrough: reader.dataThrough(loaded.accounts.map((account) => account.id), today),
       period,

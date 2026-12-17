@@ -16,7 +16,8 @@ const SENSORS = {
   "max-params": ["warn", 4],
   "max-depth": ["warn", 3],
   "max-statements": ["warn", 16],
-  "max-lines": ["warn", { max: 250, skipComments: true, skipBlankLines: true }],
+  // 500, not 250: a deep module may hide a lot behind a small interface (ADR-0017).
+  "max-lines": ["warn", { max: 500, skipComments: true, skipBlankLines: true }],
 };
 
 export default tseslint.config(

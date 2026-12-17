@@ -11,6 +11,7 @@ import type { Bill } from "./bill.ts";
 import type { TaxonomyId } from "./taxonomy-tree.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
+import type { TransactionMatch } from "./transaction-match.ts";
 import type { InvestmentPosition } from "./investment.ts";
 import type { LoanContract } from "./loan.ts";
 import type { InvestmentHistory } from "./investment-movement.ts";
@@ -157,8 +158,16 @@ export type TransactionFilter = {
   readonly accountType?: Account["type"];
   readonly accountSubtype?: string;
   readonly search?: TransactionSearch;
+  /** ANDed with every other field; normalized by `normalizeMatch` (ADR-0015). */
+  readonly match?: TransactionMatch;
   readonly limit?: number;
   readonly after?: { readonly localDate: string; readonly id: string };
+};
+
+/** A row with one flag per condition of a match, in `conditionLayout` order. */
+export type FlaggedTransaction = {
+  readonly row: DerivedTransaction;
+  readonly flags: readonly boolean[];
 };
 
 /** The synchronous relational cache core requires of whoever serves it. */
@@ -173,6 +182,12 @@ export type TransactionStore = {
   ): number;
   query(filter: TransactionFilter): readonly DerivedTransaction[];
   byIds(ids: readonly string[]): readonly DerivedTransaction[];
+  /**
+   * The rows `filter` selects that meet at least one condition of an `any`
+   * rule of `match`, each with every condition's flag as SQL computed it. The
+   * filter's own `match` and `categories` play no part.
+   */
+  flagMatch(filter: TransactionFilter, match: TransactionMatch): readonly FlaggedTransaction[];
   /**
    * Every cached row for one card, unbounded by date. The bill derivation needs
    * future-dated instalments and closed-cycle history, neither of which a range filter can express.

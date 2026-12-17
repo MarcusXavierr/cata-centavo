@@ -15,6 +15,7 @@ import {
 import { registerListInstalmentPlans } from "./tools/instalment-plans.ts";
 import { registerListRecurringPayments } from "./tools/recurring-payments.ts";
 import { registerListSources } from "./tools/sources.ts";
+import { registerPreviewSpendingGroup } from "./tools/preview-spending-group.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
 import { registerSummarizeTransactions, registerListTransactions } from "./tools/transactions.ts";
 import { registerGetInvestments } from "./tools/investments.ts";
@@ -60,6 +61,7 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerListInstalmentPlans,
   registerListRecurringPayments,
   registerListSources,
+  registerPreviewSpendingGroup,
 ];
 
 function toolDeps(options: { readonly source: Source; readonly log: Logger }): ToolDeps {

@@ -15,6 +15,7 @@ function depsWith(rows: readonly ReturnType<typeof derived>[]): ToolDeps {
     load: async () => ({ accounts: [account("acc-1")], unavailable: [] }),
     query: () => [],
     byIds: (ids) => rows.filter((row) => ids.includes(row.id)),
+    flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map(),
   };
