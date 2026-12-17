@@ -53,6 +53,12 @@ export type Transaction = {
   readonly instalmentNumber: number | null;
   readonly instalmentTotal: number | null;
   readonly purchaseDate: string | null;
+  /**
+   * The Open Finance operation code Pluggy relays (`PIX`,
+   * `TRANSFERENCIA_SALDO_RESERVADO`, …), verbatim. Absent on many rows. Read by
+   * rules, never shown as is.
+   */
+  readonly operationType: string | null;
 };
 
 /** A cached transaction plus the category the derivation resolved for it. */

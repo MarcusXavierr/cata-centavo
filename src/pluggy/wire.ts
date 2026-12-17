@@ -202,6 +202,7 @@ export const TRANSACTION = z.object({
   category: z.string().nullish(),
   categoryId: z.string().nullish(),
   status: z.string().nullish(),
+  operationType: z.string().nullish(),
   creditCardMetadata: CREDIT_CARD_METADATA.nullish(),
   paymentData: PAYMENT_DATA.nullish(),
 });

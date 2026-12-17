@@ -14,6 +14,7 @@ const TRANSACTION_COLUMNS = [
   "original_currency", "description", "description_norm", "category_id", "document",
   "counterparty_name", "payment_method", "mcc", "bill_id", "instalment_number",
   "bill_forecast_date", "instalment_total", "purchase_date", "top_category_id",
+  "operation_type",
 ] as const;
 
 function placeholders(n: number): string {
@@ -46,7 +47,8 @@ const TRANSACTION_INSERT = `
     bill_forecast_date = excluded.bill_forecast_date,
     instalment_total = excluded.instalment_total,
     purchase_date = excluded.purchase_date,
-    top_category_id = excluded.top_category_id
+    top_category_id = excluded.top_category_id,
+    operation_type = excluded.operation_type
 `;
 
 const systemClock: Clock = { now: () => new Date() };
