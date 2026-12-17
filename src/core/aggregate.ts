@@ -1,4 +1,6 @@
+import { isManualCategory } from "./category-source.ts";
 import { capGroups, GROUP_CAP, type GroupState, type TransactionGroup } from "./group-cap.ts";
+import { isInvestment, isSavingsPot } from "./money-kept.ts";
 import { isSelfTransfer } from "./self-transfer.ts";
 import type { DerivedTransaction } from "./transaction.ts";
 
@@ -24,11 +26,15 @@ export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
  */
 export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string };
 
+/** Money put into investments or savings pots, and money taken back out, both as magnitudes (ADR-0013). */
+export type Saved = { readonly depositedCents: number; readonly withdrawnCents: number };
+
 /** The period totals returned by the transaction domain before display labels. */
 export type Aggregate = {
   readonly groups: readonly TransactionGroup[];
   readonly spentCents: number;
   readonly receivedCents: number;
+  readonly saved: Saved;
   readonly upcoming: { readonly totalCents: number; readonly count: number };
 };
 
@@ -59,16 +65,31 @@ const AXES: Readonly<Record<GroupBy, Axis>> = {
   subcategory: { key: (row) => row.subcategory ?? row.category, name: unnamed, compare: byMagnitude, capped: false },
 };
 
-type Classification = "upcoming" | "excluded" | "spent" | "received" | "zero";
+export type Classification = "upcoming" | "saved" | "excluded" | "spent" | "received" | "zero";
 
-/** The one place that decides whether a row is spending, income, or neither (ADR-0002). */
+type Rule = { readonly applies: (row: DerivedTransaction) => boolean; readonly outcome: Classification };
+
+/**
+ * First match wins, after the date check and before the sign. The order is the
+ * decision (ADR-0013): a savings pot is saved even when it is also an own
+ * transfer, unless the user corrected its category, and an own transfer is
+ * excluded before its category could make it an investment.
+ */
+const RULES: readonly Rule[] = [
+  { applies: (row) => isSavingsPot(row) && !isManualCategory(row), outcome: "saved" },
+  // Stryker disable next-line StringLiteral: "excluded" and "zero" are both "neither spent nor received"; any other label behaves the same.
+  { applies: isSelfTransfer, outcome: "excluded" },
+  { applies: isInvestment, outcome: "saved" },
+];
+
+/** The one place that decides whether a row is spending, income, saved, or neither (ADR-0002). */
 function classify(row: DerivedTransaction, today: string): Classification {
   if (row.localDate > today) {
     return "upcoming";
   }
-  if (isSelfTransfer(row)) {
-    // Stryker disable next-line StringLiteral: "excluded" and "zero" are both "neither spent nor received"; any other label behaves the same.
-    return "excluded";
+  const rule = RULES.find((candidate) => candidate.applies(row));
+  if (rule !== undefined) {
+    return rule.outcome;
   }
   // Stryker disable next-line EqualityOperator: a zero row classified as spent adds zero cents.
   if (row.amountCents < 0) {
@@ -92,6 +113,7 @@ export type GroupedRows = {
   readonly states: readonly GroupState[];
   readonly spentCents: number;
   readonly receivedCents: number;
+  readonly saved: Saved;
   readonly upcoming: { readonly totalCents: number; readonly count: number };
 };
 
@@ -99,7 +121,7 @@ export type GroupedRows = {
 export function groupRows(rows: readonly CountedTransaction[], today: string, groupBy: GroupBy = GROUP_BY.category): GroupedRows {
   const axis = AXES[groupBy];
   const groups = new Map<string | null, GroupState>();
-  const totals = { spentCents: 0, receivedCents: 0, upcomingCents: 0, upcomingCount: 0 };
+  const totals: Totals = { ...noMoney(), upcomingCents: 0, upcomingCount: 0 };
 
   for (const row of rows) {
     const classification = classify(row, today);
@@ -111,6 +133,7 @@ export function groupRows(rows: readonly CountedTransaction[], today: string, gr
     states: [...groups.values()].sort(axis.compare),
     spentCents: totals.spentCents,
     receivedCents: totals.receivedCents,
+    saved: { depositedCents: totals.savedDepositedCents, withdrawnCents: totals.savedWithdrawnCents },
     upcoming: { totalCents: totals.upcomingCents, count: totals.upcomingCount },
   };
 }
@@ -131,26 +154,53 @@ export function groupName(groupBy: GroupBy, rows: readonly DerivedTransaction[])
 function groupFor(groups: Map<string | null, GroupState>, key: string | null): GroupState {
   let group = groups.get(key);
   if (group === undefined) {
-    group = { key, rows: [], spentCents: 0, receivedCents: 0, totalCents: 0 };
+    group = { key, rows: [], ...noMoney(), totalCents: 0 };
     groups.set(key, group);
   }
   return group;
 }
 
-function addToGroup(group: GroupState, row: DerivedTransaction, classification: Classification): void {
-  group.totalCents += row.amountCents;
-  group.rows.push(row);
-  if (classification === "spent") {
-    group.spentCents -= row.amountCents;
+/** What a group and the period totals both accumulate, one field per figure the tools report. */
+type Money = {
+  spentCents: number;
+  receivedCents: number;
+  savedDepositedCents: number;
+  savedWithdrawnCents: number;
+};
+
+function noMoney(): Money {
+  return { spentCents: 0, receivedCents: 0, savedDepositedCents: 0, savedWithdrawnCents: 0 };
+}
+
+/** Money put in goes to deposited and money taken out to withdrawn, both as magnitudes; a zero row adds nothing. */
+function addSaved(money: Money, amountCents: number): void {
+  if (amountCents < 0) {
+    money.savedDepositedCents -= amountCents;
   }
-  if (classification === "received") {
-    group.receivedCents += row.amountCents;
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: a zero row adds zero cents to withdrawn.
+  if (amountCents > 0) {
+    money.savedWithdrawnCents += amountCents;
   }
 }
 
-type Totals = {
-  spentCents: number;
-  receivedCents: number;
+/** What each outcome does to a group's money, shared by the groups and the totals. Outcomes not listed add nothing. */
+const ADDERS: ReadonlyMap<Classification, (money: Money, amountCents: number) => void> = new Map([
+  ["spent", (money: Money, amountCents: number) => { money.spentCents -= amountCents; }],
+  ["received", (money: Money, amountCents: number) => { money.receivedCents += amountCents; }],
+  ["saved", addSaved],
+]);
+
+function addMoney(money: Money, row: DerivedTransaction, classification: Classification): void {
+  ADDERS.get(classification)?.(money, row.amountCents);
+}
+
+function addToGroup(group: GroupState, row: DerivedTransaction, classification: Classification): void {
+  group.totalCents += row.amountCents;
+  group.rows.push(row);
+  addMoney(group, row, classification);
+}
+
+type Totals = Money & {
   upcomingCents: number;
   upcomingCount: number;
 };
@@ -160,12 +210,7 @@ function addToTotals(totals: Totals, row: DerivedTransaction, classification: Cl
     totals.upcomingCents += row.amountCents;
     totals.upcomingCount += 1;
   }
-  if (classification === "spent") {
-    totals.spentCents -= row.amountCents;
-  }
-  if (classification === "received") {
-    totals.receivedCents += row.amountCents;
-  }
+  addMoney(totals, row, classification);
 }
 
 /** The most recent name a document was seen with; a bank omits it on some rows. */

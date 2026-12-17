@@ -1,4 +1,4 @@
-import { GROUP_BY, type Aggregate, type GroupBy, type KeyedGroup, type TransactionGroup } from "../../core/aggregate.ts";
+import { GROUP_BY, type Aggregate, type GroupBy, type KeyedGroup, type Saved, type TransactionGroup } from "../../core/aggregate.ts";
 import type { Account } from "../../core/account.ts";
 import type { CardWindow } from "../../core/bill-attribution.ts";
 import { categoryById } from "../../core/category.ts";
@@ -58,6 +58,7 @@ export function formatResponse(options: FormatResponseOptions): unknown {
     ...formatCards(options.period, accounts),
     spent: toDecimal(result.spentCents),
     received: toDecimal(result.receivedCents),
+    ...savedField(result.saved),
     groups: result.groups.map((group) => formatGroup(group, groupBy, accounts)),
     withoutSubcategory: spentGapsField(options.gaps),
     ...upcomingField(result.upcoming),
@@ -94,10 +95,29 @@ function upcomingField(upcoming: Aggregate["upcoming"]): Readonly<Record<string,
   return { upcoming: { total: toDecimal(upcoming.totalCents), count: upcoming.count } };
 }
 
+/**
+ * Money set aside, or nothing at all when none was: `deposited` and `withdrawn`
+ * as magnitudes, `net` as deposited minus withdrawn. Shared by every tool that
+ * reports spending, so the shape and the omission rule are one.
+ */
+export function savedField(saved: Saved): Readonly<Record<string, unknown>> {
+  if (saved.depositedCents === 0 && saved.withdrawnCents === 0) {
+    return {};
+  }
+  return {
+    saved: {
+      deposited: toDecimal(saved.depositedCents),
+      withdrawn: toDecimal(saved.withdrawnCents),
+      net: toDecimal(saved.depositedCents - saved.withdrawnCents),
+    },
+  };
+}
+
 function formatGroup(group: TransactionGroup, groupBy: GroupBy, accounts: readonly Account[]): unknown {
   const money = {
     spent: toDecimal(group.spentCents),
     received: toDecimal(group.receivedCents),
+    ...savedField({ depositedCents: group.savedDepositedCents, withdrawnCents: group.savedWithdrawnCents }),
     total: toDecimal(group.totalCents),
     count: group.count,
     sampleIds: group.sampleIds,

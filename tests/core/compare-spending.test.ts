@@ -144,7 +144,7 @@ describe("compareSpending periods", () => {
         groupBy: GROUP_BY.merchant,
       });
 
-      assert.deepEqual(periodB, { startDate, endDate, days, spentCents: spent, spentPerDayCents: perDay, upcoming: { totalCents: 0, count: 0 } });
+      assert.deepEqual(periodB, { startDate, endDate, days, spentCents: spent, spentPerDayCents: perDay, upcoming: { totalCents: 0, count: 0 }, saved: { depositedCents: 0, withdrawnCents: 0 } });
     });
   }
 
@@ -268,5 +268,27 @@ describe("compareSpending ordering and cap", () => {
 
     assert.equal(byKey(comparison, "11111111000111")?.name, "GONE PAYEE");
     assert.equal(byKey(comparison, "22222222000122")?.name, "NEW PAYEE");
+  });
+});
+
+describe("compareSpending and money set aside", () => {
+  const POT = "TRANSFERENCIA_SALDO_RESERVADO";
+  const rowsA = [spend("GROCER", 1_000, { localDate: "2026-10-05" }), derived({ id: "pot-out", descriptionNorm: "DINHEIRO RETIRADO", categoryId: "05060000", operationType: POT, amountCents: 400, localDate: "2026-10-06" })];
+  const rowsB = [spend("GROCER", 1_500, { localDate: "2026-11-05" }), derived({ id: "cdb", descriptionNorm: "APLICACAO CDB", categoryId: "03000000", amountCents: -9_000, localDate: "2026-11-06" })];
+
+  it("reports what each period set aside", () => {
+    const comparison = compare(rowsA, rowsB);
+
+    assert.deepEqual(comparison.periodA.saved, { depositedCents: 0, withdrawnCents: 400 });
+    assert.deepEqual(comparison.periodB.saved, { depositedCents: 9_000, withdrawnCents: 0 });
+  });
+
+  it("compares spending only, so a group that only set money aside never appears", () => {
+    for (const groupBy of [GROUP_BY.merchant, GROUP_BY.category]) {
+      const comparison = compare(rowsA, rowsB, groupBy);
+
+      assert.equal(comparison.changeCents, 500);
+      assert.equal(comparison.changes.length, 1, groupBy);
+    }
   });
 });

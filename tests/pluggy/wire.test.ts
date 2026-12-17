@@ -59,6 +59,30 @@ test("PIX receiver documentNumber may be null on live Pluggy rows", () => {
   }));
 });
 
+function operationTypeRow(extra: Record<string, unknown>): unknown {
+  return {
+    results: [{
+      id: "transaction-1",
+      accountId: "account-1",
+      date: "2026-06-20T03:00:00.000Z",
+      description: "Dinheiro reservado",
+      amount: -10,
+      ...extra,
+    }],
+    next: null,
+  };
+}
+
+test("a transaction's operation code is a string Pluggy may omit or send as null", () => {
+  assert.equal(TRANSACTION_PAGE.parse(operationTypeRow({ operationType: "TRANSFERENCIA_SALDO_RESERVADO" })).results[0]?.operationType, "TRANSFERENCIA_SALDO_RESERVADO");
+  assert.doesNotThrow(() => TRANSACTION_PAGE.parse(operationTypeRow({})));
+  assert.doesNotThrow(() => TRANSACTION_PAGE.parse(operationTypeRow({ operationType: null })));
+});
+
+test("a transaction whose operation code is not a string fails the page", () => {
+  assert.throws(() => TRANSACTION_PAGE.parse(operationTypeRow({ operationType: 42 })));
+});
+
 test("a credit's payer parses next to its receiver", () => {
   const page = TRANSACTION_PAGE.parse({
     results: [{

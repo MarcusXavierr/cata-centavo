@@ -64,7 +64,7 @@ describe("the category tree seed", () => {
     const path = join(dir, "cache.db");
     try {
       const previous = CACHE_MIGRATIONS.slice(0, -1);
-      assert.deepEqual([previous.at(-1)?.to, CACHE_MIGRATIONS.at(-1)?.to], [4, 5]);
+      assert.deepEqual([previous.at(-1)?.to, CACHE_MIGRATIONS.at(-1)?.to], [5, 6]);
       openDatabase({ path, migrations: previous, policy: "rebuild" }).close();
       const db = openDatabase({ path, migrations: CACHE_MIGRATIONS, policy: "rebuild" });
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM category_rollup").get()?.["n"], TAXONOMY.length);
@@ -103,6 +103,35 @@ function stampAt(path: string, migrations: typeof CACHE_MIGRATIONS, version: num
   raw.close();
 }
 
+describe("the cache keeps Pluggy's operation code", () => {
+  it("gives a fresh cache an operation_type column", () => {
+    const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+    const columns = db.prepare("PRAGMA table_info(transactions)").all().map((row) => String(row["name"]));
+    assert.ok(columns.includes("operation_type"));
+    db.close();
+  });
+
+  it("rebuilds a cache stamped at 5: no rows and no sync stamps, so the next load fetches the code", () => {
+    const { dir, path } = scratch();
+    try {
+      stampAt(path("cache.db"), CACHE_MIGRATIONS, 5, `
+        INSERT INTO transactions (id, account_id, connection_id, account_type, occurred_at, local_date, amount_cents, currency, description, description_norm)
+          VALUES ('t-1', 'acc-1', 'conn-1', 'BANK', '2026-06-01T12:00:00.000Z', '2026-06-01', -5000, 'BRL', 'DINHEIRO RESERVADO', 'DINHEIRO RESERVADO');
+        INSERT INTO transaction_sync (account_id, connection_id, last_updated_at) VALUES ('acc-1', 'conn-1', '2026-06-01T12:00:00.000Z');
+      `);
+
+      const db = openDatabase({ path: path("cache.db"), migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 6);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get()?.["n"], 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transaction_sync").get()?.["n"], 0);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("credits changed meaning (payer, not receiver)", () => {
   it("rebuilds a cache stamped at 3: no rows and no sync stamps, so the next load walks again", () => {
     const { dir, path } = scratch();
@@ -115,7 +144,7 @@ describe("credits changed meaning (payer, not receiver)", () => {
 
       const db = openDatabase({ path: path("cache.db"), migrations: CACHE_MIGRATIONS, policy: "rebuild" });
 
-      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 5);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 6);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get()?.["n"], 0);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transaction_sync").get()?.["n"], 0);
       db.close();

@@ -58,6 +58,9 @@ function seedMccSubcategories(): string {
  * row keeps the old meaning until it is refetched, and only a rebuild refetches
  * an account whose `lastUpdatedAt` has not moved.
  *
+ * **Bump `to` when the mapper starts reading a new field**: rows already cached
+ * never get it otherwise.
+ *
  * **Bump `to` when a seeded constant changes** (the taxonomy, the MCC table):
  * the seeds read the constants as they are when the migrations run, so only a
  * rebuild puts a changed table into an existing cache.
@@ -148,6 +151,12 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE mcc_categories ADD COLUMN subcategory TEXT;
       ALTER TABLE mcc_categories ADD COLUMN subcategory_agreeing INTEGER;
       ${seedMccSubcategories()}
+    `,
+  },
+  {
+    to: 6,
+    up: `
+      ALTER TABLE transactions ADD COLUMN operation_type TEXT;
     `,
   },
 ];

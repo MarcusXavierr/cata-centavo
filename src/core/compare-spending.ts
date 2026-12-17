@@ -1,4 +1,4 @@
-import { groupLimit, groupName, groupRows, type CountedTransaction, type GroupBy, type GroupedRows } from "./aggregate.ts";
+import { groupLimit, groupName, groupRows, type CountedTransaction, type GroupBy, type GroupedRows, type Saved } from "./aggregate.ts";
 import { daysBetween } from "./date.ts";
 import type { GroupState } from "./group-cap.ts";
 
@@ -17,6 +17,8 @@ export type PeriodSpending = {
   readonly spentCents: number;
   readonly spentPerDayCents: number;
   readonly upcoming: { readonly totalCents: number; readonly count: number };
+  /** What the period set aside; never part of the comparison itself (ADR-0013). */
+  readonly saved: Saved;
 };
 
 type ChangeMoney = {
@@ -97,6 +99,7 @@ function periodSpending(period: ComparePeriod, grouped: GroupedRows): PeriodSpen
     spentCents: grouped.spentCents,
     spentPerDayCents: Math.floor((2 * grouped.spentCents + days) / (2 * days)),
     upcoming: grouped.upcoming,
+    saved: grouped.saved,
   };
 }
 

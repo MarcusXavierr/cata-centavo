@@ -12,6 +12,7 @@
       "category": "Transfers - PIX",
       "categoryId": "05020000",
       "status": "POSTED",
+      "operationType": "PIX",
       "paymentData": {
         "receiver": { "name": "MARIA SILVA", "documentNumber": { "value": "123.456.789-00", "type": "CPF" } },
         "paymentMethod": "PIX"

@@ -36,6 +36,7 @@ export function rowToTransaction(row: Record<string, unknown>): Transaction {
     instalmentNumber: nullableNumber(row["instalment_number"]),
     instalmentTotal: nullableNumber(row["instalment_total"]),
     purchaseDate: nullableString(row["purchase_date"]),
+    operationType: nullableString(row["operation_type"]),
   };
 }
 
@@ -63,6 +64,7 @@ export function transactionValues(row: Transaction, log: Logger): readonly (stri
     row.originalCurrency, row.description, row.descriptionNorm, row.categoryId, row.document,
     row.counterpartyName, row.paymentMethod, row.mcc, row.billId, row.instalmentNumber,
     row.billForecastDate, row.instalmentTotal, row.purchaseDate, topCategoryFor(row, log),
+    row.operationType,
   ];
 }
 

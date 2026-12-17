@@ -464,6 +464,7 @@ describe("toTransaction", () => {
         billId: null,
         instalmentNumber: null,
         categoryId: "05020000",
+        operationType: "PIX",
       },
     },
     {
@@ -484,7 +485,7 @@ describe("toTransaction", () => {
       name: "an omitted nested key reads as null, not undefined",
       id: "t-card-foreign",
       account: CARD_ACCOUNT,
-      expected: { instalmentNumber: null, instalmentTotal: null, purchaseDate: null },
+      expected: { instalmentNumber: null, instalmentTotal: null, purchaseDate: null, operationType: null },
     },
   ];
 
@@ -509,6 +510,16 @@ describe("toTransaction", () => {
       assert.equal(toTransaction(wireRow(testCase.id), CARD_ACCOUNT).billForecastDate, testCase.expected);
     });
   }
+
+  it("keeps Pluggy's operation code verbatim, without normalising it", () => {
+    const wire = { ...wireRow("t-bank-1"), operationType: "TRANSFERENCIA_SALDO_RESERVADO" };
+
+    assert.equal(toTransaction(wire, BANK_ACCOUNT).operationType, "TRANSFERENCIA_SALDO_RESERVADO");
+  });
+
+  it("reads an explicit null operation code as null", () => {
+    assert.equal(toTransaction({ ...wireRow("t-bank-1"), operationType: null }, BANK_ACCOUNT).operationType, null);
+  });
 
   it("refuses an account type that cannot reach this endpoint", () => {
     const investment: Account = { ...BANK_ACCOUNT, type: "INVESTMENT" };

@@ -16,3 +16,5 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0010](0010-count-card-spending-by-bill.md) | Count credit card spending by the bill it landed on (refines 0006 and 0002) | accepted |
 | [0011](0011-subcategory-from-the-winning-branch.md) | Report the subcategory of the branch that decided the category, and accept any tree id as input (refines 0001 §12.3–§12.4 and 0002) | accepted |
 | [0012](0012-mcc-table-descends-by-strict-majority.md) | Let the MCC table descend to a subcategory only on a strict majority, keeping each code's group (refines 0001 §12.2's MCC amendment) | accepted |
+| [0013](0013-count-money-set-aside-as-saved.md) | Count money set aside as saved, apart from spending and income (refines 0002 and 0006) | accepted |
+| [0014](0014-interest-and-dividends-stay-income.md) | Keep interest and dividends in received rather than saved | proposed |

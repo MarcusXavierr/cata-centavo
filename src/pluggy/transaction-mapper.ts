@@ -167,5 +167,6 @@ export function toTransaction(wire: WireTransaction, account: Account): Transact
     description: wire.description,
     descriptionNorm: normalizeDescription(wire.description),
     categoryId: wire.categoryId ?? null,
+    operationType: wire.operationType ?? null,
   };
 }

@@ -4,7 +4,7 @@ import type { PeriodSpending, SpendingChange, SpendingComparison } from "../../c
 import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import { toDecimal, toPercent } from "../format.ts";
 import { spentGapsField } from "./category-format.ts";
-import { formatCards, KEY_FIELDS, labelOf, type CardCounting } from "./transactions-format.ts";
+import { formatCards, KEY_FIELDS, labelOf, savedField, type CardCounting } from "./transactions-format.ts";
 
 export type SerializeComparisonOptions = {
   readonly comparison: SpendingComparison;
@@ -45,6 +45,7 @@ function serializePeriod(period: PeriodSpending, counting: CardCounting, account
     days: period.days,
     spent: toDecimal(period.spentCents),
     spentPerDay: toDecimal(period.spentPerDayCents),
+    ...savedField(period.saved),
     ...upcomingField(period.upcoming),
     ...formatCards(counting, accounts),
     withoutSubcategory: spentGapsField(gaps),

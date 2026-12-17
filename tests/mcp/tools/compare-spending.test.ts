@@ -305,6 +305,8 @@ describe("compareSpending counts card spending the way summarizeTransactions doe
   const rows = [
     ...BILL_CYCLE_ROWS,
     tx({ id: "bill-payment", accountId: "acc-1", localDate: "2026-11-15", occurredAt: "2026-11-15T15:00:00.000Z", amountCents: -20_000, description: "PAGAMENTO FATURA", descriptionNorm: "PAGAMENTO FATURA", categoryId: "05100000" }),
+    tx({ id: "invest-in", accountId: "acc-1", localDate: "2026-11-16", occurredAt: "2026-11-16T15:00:00.000Z", amountCents: -70_000, description: "APLICACAO CDB", descriptionNorm: "APLICACAO CDB", categoryId: "03000000" }),
+    tx({ id: "pot-out", accountId: "acc-1", localDate: "2026-10-16", occurredAt: "2026-10-16T15:00:00.000Z", amountCents: 5_000, description: "DINHEIRO RETIRADO META", descriptionNorm: "DINHEIRO RETIRADO META", categoryId: "05060000", operationType: "TRANSFERENCIA_SALDO_RESERVADO" }),
   ];
 
   const BILL_CALLS = { bill: ["bills:card-1", "bills:card-2"], date: [] } as const;
@@ -324,6 +326,9 @@ describe("compareSpending counts card spending the way summarizeTransactions doe
       assert.equal(compared.periodA["cardsBy"], cardsBy);
       assert.equal(compared.periodB["cardsBy"], cardsBy);
       assert.deepEqual(compared.periodB["cards"], summaryB["cards"]);
+      assert.deepEqual(compared.periodA["saved"], summaryA["saved"]);
+      assert.deepEqual(compared.periodB["saved"], summaryB["saved"]);
+      assert.deepEqual(compared.periodB["saved"], { deposited: "700.00", withdrawn: "0.00", net: "700.00" });
       assert.deepEqual(billCalls, BILL_CALLS[cardsBy]);
     });
   }
@@ -426,5 +431,10 @@ describe("compareSpending reports the subcategory lower bound per period", () =>
     assert.match(COMPARE_SPENDING_DESCRIPTION, /groupBy: "subcategory"/u);
     assert.match(COMPARE_SPENDING_DESCRIPTION, /withoutSubcategory/u);
     assert.doesNotMatch(COMPARE_SPENDING_DESCRIPTION, new RegExp(["get", "Transactions"].join(""), "u"));
+  });
+
+  it("explains that each range carries saved while the groups and change compare spending only", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /Each range also carries `saved`/u);
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /groups and `change` compare spending only/u);
   });
 });
