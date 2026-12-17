@@ -1,4 +1,4 @@
-import type { RecurringDetection, RecurringPayment } from "../../core/recurring-payments.ts";
+import { MAX_TRANSACTION_IDS, type RecurringDetection, type RecurringPayment } from "../../core/recurring-payments.ts";
 import type { LoadResult } from "../../core/transactions.ts";
 import { toDecimal } from "../format.ts";
 
@@ -44,7 +44,7 @@ function serializePayment(payment: RecurringPayment): Readonly<Record<string, un
     lastDate: payment.lastDate,
     nextExpectedDate: payment.nextExpectedDate,
     occurrences: payment.occurrences,
-    transactionIds: payment.transactionIds,
+    transactionIds: payment.transactionIds.slice(0, MAX_TRANSACTION_IDS),
     accountIds: payment.accountIds,
     category: payment.category,
   };

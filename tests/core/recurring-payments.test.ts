@@ -231,12 +231,12 @@ describe("detectRecurringPayments", () => {
     assert.equal(only(rowsOf("TARIFA ISENTA", charges(spaced("2026-01-05", 30, 4), 0))), undefined);
   });
 
-  it("caps the transaction ids at 24, newest first, while counting every occurrence", () => {
+  it("keeps every occurrence's id, newest first", () => {
     const found = only(rowsOf("SERVICE", charges(spaced("2024-01-05", 30, 30), -1_000)));
     assert.equal(found?.occurrences, 30);
-    assert.equal(found?.transactionIds.length, 24);
+    assert.equal(found?.transactionIds.length, 30);
     assert.equal(found?.transactionIds[0], "SERVICE-29");
-    assert.equal(found?.transactionIds.at(-1), "SERVICE-06");
+    assert.equal(found?.transactionIds.at(-1), "SERVICE-00");
   });
 
   it("presents the latest row's name and category, the last date and every account", () => {

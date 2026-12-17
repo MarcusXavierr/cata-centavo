@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
+import { addDays } from "../../../src/core/calendar.ts";
 import type { Transaction } from "../../../src/core/transaction.ts";
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { handleListRecurringPayments } from "../../../src/mcp/tools/recurring-payments.ts";
@@ -95,6 +96,19 @@ function keys(items: readonly Item[]): readonly unknown[] {
 const SIX = [-5_590, -5_590, -5_590, -5_590, -5_590, -5_590];
 
 describe("listRecurringPayments", () => {
+  it("returns at most 24 transaction ids, newest first, while counting every occurrence", async () => {
+    const rows = Array.from({ length: 30 }, (_unused, index) => {
+      const localDate = addDays("2024-02-10", 30 * index);
+      return tx({ ...ACCOUNTS.card1, id: `SERVICE-${String(index).padStart(2, "0")}`, localDate, occurredAt: `${localDate}T15:00:00.000Z`, amountCents: -1_000, description: "SERVICE", descriptionNorm: "SERVICE" });
+    });
+    const service = payload(await run(rows)).debits.find(({ key }) => key === "SERVICE");
+    assert.equal(service?.["occurrences"], 30);
+    const ids = service?.["transactionIds"] as readonly string[];
+    assert.equal(ids.length, 24);
+    assert.equal(ids[0], "SERVICE-29");
+    assert.equal(ids.at(-1), "SERVICE-06");
+  });
+
   it("reports a price increase that persisted with both amounts, and a stable price without one", async () => {
     const rows = [
       ...monthly(ACCOUNTS.card1, "SPOTIFY", [-2_190, -2_190, -2_190, -2_190, -2_390, -2_390]),
