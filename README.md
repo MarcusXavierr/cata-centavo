@@ -127,7 +127,7 @@ Money you put into an investment or a savings pot (a caixinha) is reported as sa
 
 Below the 22 groups, Pluggy often sends something finer, such as "Delivery de alimentos" under Food and drinks or "Táxi e transporte privado urbano" under Transportation. Those subcategories show up next to the group on every transaction, and you can filter on them, group by them and correct a transaction to one. When Pluggy goes quiet, the merchant-code fallback also reaches a subcategory, but only for codes where the evidence clearly agrees. A subcategory total can miss rows Pluggy left at the group level, and the tools say how many when that happens.
 
-One side effect on what counts as spending: a credit card bill payment you recategorize counts as spending again, and anything you correct to "Pagamento de cartão de crédito" is left out, the same as a bill payment Pluggy recognized.
+One side effect on what counts as spending: a credit card bill payment you recategorize counts as spending again, and anything you correct to "Pagamento de cartão de crédito" is left out, the same as a bill payment Pluggy recognized. A card bill payment is recognized by matching it to the connected card: the debit in your checking account and the credit on the card, same amount, at most three days apart, both stay out of the totals whatever the bank calls them. A payment to a card you haven't connected keeps counting, because it is the only record of that spending.
 
 ## What it cannot see
 
