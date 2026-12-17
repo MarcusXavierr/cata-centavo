@@ -21,3 +21,4 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0015](0015-structured-match-filter-evaluated-in-sql.md) | Select transactions with a structured `match` (OR of AND-rules, minus exclusions) compiled to SQL, with regex as a registered function under a safety policy (refines 0003) | accepted |
 | [0016](0016-preview-spending-group-mirrors-summarize.md) | Preview a `match` over six full months plus the current one, counted by purchase date by default, through the same read and formatter as `summarizeTransactions` (refines 0006 and 0010) | accepted |
 | [0017](0017-let-a-deep-module-grow-to-500-lines.md) | Let a deep module grow to 500 lines before the file-size sensor warns | accepted |
+| [0018](0018-recognise-card-bill-payments-by-matching-the-connected-card.md) | Recognise a card bill payment by matching the checking debit to the connected card's credit (refines 0002 and 0011) | accepted |

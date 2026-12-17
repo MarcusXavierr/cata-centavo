@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { aggregate } from "../../src/core/aggregate.ts";
+import { aggregate, type Aggregate } from "../../src/core/aggregate.ts";
+import { markBillPayments } from "../../src/core/bill-payment.ts";
 import type { TransactionFilter } from "../../src/core/contracts.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
 import { createCategoryWriter } from "../../src/storage/categories.ts";
@@ -25,9 +26,14 @@ const ROWS: readonly Transaction[] = [
   tx({ id: "ifood-2", accountId: "acc-bank", localDate: "2026-05-02", categoryId: "11020000" }),
   tx({ id: "fuel-doc", accountId: "acc-bank", localDate: "2026-05-03", categoryId: "05000000", document: DELIVERY_DOC }),
   tx({ id: "card-bill", accountId: "acc-bank", localDate: "2026-05-04", amountCents: -50_000, categoryId: "05100000" }),
-  tx({ id: "card-bill-2", accountId: "acc-bank", localDate: "2026-05-05", amountCents: -40_000, categoryId: "05100000" }),
   tx({ id: "transfer", accountId: "acc-bank", localDate: "2026-05-06", amountCents: -7_000, categoryId: "05000000" }),
   tx({ id: "bill-by-doc", accountId: "acc-bank", localDate: "2026-05-07", amountCents: -3_000, categoryId: "05000000", document: BILL_DOC }),
+];
+
+/** The card `card-bill` pays, and a card credit only the label calls a bill payment. */
+const CARD_ROWS: readonly Transaction[] = [
+  tx({ id: "card-bill-in", accountId: "acc-card", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-05-04", amountCents: 50_000, categoryId: "05100000" }),
+  tx({ id: "card-bill-2", accountId: "acc-card", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-05-05", amountCents: 40_000, categoryId: "05100000" }),
 ];
 
 function setup() {
@@ -37,6 +43,7 @@ function setup() {
   const walk = () => {
     const store = createTransactionStore(opened.db, fakeLogger());
     store.replaceAccount("acc-bank", "conn-1", ROWS, null);
+    store.replaceAccount("acc-card", "conn-1", CARD_ROWS, null);
     return store;
   };
   const rebuild = () => {
@@ -55,6 +62,7 @@ function setup() {
   const bare = () => {
     const store = createTransactionStore(opened.db, fakeLogger());
     store.replaceAccount("acc-bank", "conn-1", ROWS.map((row) => ({ ...row, categoryId: null })), "2");
+    store.replaceAccount("acc-card", "conn-1", CARD_ROWS.map((row) => ({ ...row, categoryId: null })), "2");
     return store;
   };
   return { db: () => opened.db, walk, rebuild, writer, bare, cleanup };
@@ -131,9 +139,14 @@ describe("the category writer at any depth", () => {
   });
 });
 
+/** One row's totals, with the bill payments stamped over every row the way the spending read does (ADR-0018). */
+function totalsOf(store: ReturnType<ReturnType<typeof setup>["walk"]>, id: string): Aggregate {
+  const rows = store.query(WIDE);
+  return aggregate(markBillPayments(rows, rows, TODAY).filter((row) => row.id === id), TODAY);
+}
+
 function spentOn(store: ReturnType<ReturnType<typeof setup>["walk"]>, id: string): number {
-  const rows = store.query(WIDE).filter((row) => row.id === id);
-  return aggregate(rows, TODAY).spentCents;
+  return totalsOf(store, id).spentCents;
 }
 
 describe("the card-bill exclusion follows the resolved subcategory", () => {
@@ -193,7 +206,7 @@ describe("the card-bill exclusion follows the resolved subcategory", () => {
       const store = bare();
 
       assert.equal(store.byIds(["card-bill-2"])[0]?.subcategory, "05100000");
-      assert.equal(spentOn(store, "card-bill-2"), 0);
+      assert.equal(totalsOf(store, "card-bill-2").receivedCents, 0, "the card side keeps the label");
     } finally {
       cleanup();
     }

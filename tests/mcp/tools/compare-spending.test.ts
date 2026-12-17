@@ -306,6 +306,7 @@ describe("compareSpending counts card spending the way summarizeTransactions doe
   const rows = [
     ...BILL_CYCLE_ROWS,
     tx({ id: "bill-payment", accountId: "acc-1", localDate: "2026-11-15", occurredAt: "2026-11-15T15:00:00.000Z", amountCents: -20_000, description: "PAGAMENTO FATURA", descriptionNorm: "PAGAMENTO FATURA", categoryId: "05100000" }),
+    tx({ id: "bill-payment-in", accountId: "card-1", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-11-15", occurredAt: "2026-11-15T15:00:00.000Z", amountCents: 20_000, categoryId: "05100000", billId: "nov" }),
     tx({ id: "invest-in", accountId: "acc-1", localDate: "2026-11-16", occurredAt: "2026-11-16T15:00:00.000Z", amountCents: -70_000, description: "APLICACAO CDB", descriptionNorm: "APLICACAO CDB", categoryId: "03000000" }),
     tx({ id: "pot-out", accountId: "acc-1", localDate: "2026-10-16", occurredAt: "2026-10-16T15:00:00.000Z", amountCents: 5_000, description: "DINHEIRO RETIRADO META", descriptionNorm: "DINHEIRO RETIRADO META", categoryId: "05060000", operationType: "TRANSFERENCIA_SALDO_RESERVADO" }),
   ];

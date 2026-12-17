@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ACCOUNT_TYPES, type Account } from "../../core/account.ts";
 import type { CountedTransaction, GroupBy } from "../../core/aggregate.ts";
 import { attributeToBills, type CardCycles, type CardWindow } from "../../core/bill-attribution.ts";
+import { billPaymentWindow, markBillPayments } from "../../core/bill-payment.ts";
 import { isWholeMonthRange } from "../../core/calendar.ts";
 import type { Bank, ClosingDay, ClosingDayStore, TransactionFilter } from "../../core/contracts.ts";
 import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
@@ -89,18 +90,50 @@ export type SpendingPeriodOptions = {
  * (ADR-0006). In bill mode a card's rows are read whatever their date and
  * placed on the bill they landed on (ADR-0010). The subcategory lower bound
  * (ADR-0011) goes through the same read, so its rows are counted by bill or by
- * date exactly like the totals it qualifies.
+ * date exactly like the totals it qualifies. Both reads come back with the
+ * sides of a card bill payment stamped (ADR-0018).
  */
 export function readSpendingPeriod(options: SpendingPeriodOptions): SpendingPeriod {
   const { reader, input, accounts, today } = options;
   const range = { startDate: input.startDate, endDate: input.endDate };
   const counting = countingOf(range, options.cycles);
-  const read = (filter: TransactionFilter): PeriodRead => readRows({ reader, filter, cycles: counting.cycles, range, today });
+  const read = (filter: TransactionFilter): PeriodRead => {
+    const period = readRows({ reader, filter, cycles: counting.cycles, range, today });
+    return { ...period, rows: withBillPayments({ reader, accounts, rows: period.rows, today }) };
+  };
   const filter = toTransactionFilter(input, accounts);
   const { rows, cards } = read(filter);
   const gaps = readSubcategoryGaps({ reader: { query: (gapFilter) => read(gapFilter).rows }, filter, rows, groupBy: options.groupBy, today });
   return { ...range, rows, cardsBy: counting.cardsBy, cardsByNote: counting.cardsByNote, cards, gaps };
 }
+
+export type BillPaymentOptions<Row extends CountedTransaction> = {
+  readonly reader: Pick<TransactionReader, "query">;
+  readonly accounts: readonly Account[];
+  readonly rows: readonly Row[];
+  readonly today: string;
+};
+
+/**
+ * Stamps `billPayment` on the rows that pay, or are paid by, a connected card
+ * (ADR-0018). The candidates come from their own read over every checking
+ * account and card, ignoring the request's filters, because a summary of the
+ * checking account alone must still see the card's credit to know the debit
+ * was a bill payment.
+ */
+export function withBillPayments<Row extends CountedTransaction>(options: BillPaymentOptions<Row>): readonly Row[] {
+  const { reader, accounts, rows, today } = options;
+  const window = billPaymentWindow(rows);
+  if (window === null) {
+    return rows;
+  }
+  const accountIds = accounts.filter((account) => PAYMENT_ACCOUNT_TYPES.has(account.type)).map((account) => account.id);
+  const candidates = reader.query({ accountIds, from: window.from, to: window.to });
+  return markBillPayments(rows, candidates, today);
+}
+
+/** The accounts a bill payment moves between: a checking account and a card. */
+const PAYMENT_ACCOUNT_TYPES: ReadonlySet<string> = new Set([ACCOUNT_TYPES.bank, ACCOUNT_TYPES.credit]);
 
 type Counting = {
   readonly cardsBy: CardsBy;

@@ -27,8 +27,8 @@ describe("aggregate", () => {
   it("does not count paying the card bill as spending or income", () => {
     const result = aggregate([
       derived({ id: "purchase", accountType: "CREDIT", categoryId: "11000000", amountCents: -10_000 }),
-      derived({ id: "payment-out", accountType: "BANK", categoryId: "05100000", amountCents: -10_000 }),
-      derived({ id: "payment-in", accountType: "CREDIT", categoryId: "05100000", amountCents: 10_000 }),
+      { ...derived({ id: "payment-out", accountType: "BANK", categoryId: "05100000", amountCents: -10_000 }), billPayment: true },
+      { ...derived({ id: "payment-in", accountType: "CREDIT", categoryId: "05100000", amountCents: 10_000 }), billPayment: true },
     ], TODAY);
 
     assert.equal(result.spentCents, 10_000);
@@ -161,7 +161,7 @@ describe("aggregate", () => {
       derived({ id: "buy", categoryId: "11000000", amountCents: -10_000 }),
       derived({ id: "refund", categoryId: "11000000", amountCents: 4_000 }),
       derived({ id: "own", categoryId: "04000000", amountCents: -50_000 }),
-      derived({ id: "bill", categoryId: "05100000", amountCents: -20_000 }),
+      { ...derived({ id: "bill", categoryId: "05100000", amountCents: -20_000 }), billPayment: true },
       derived({ id: "later", categoryId: "11000000", localDate: "2026-07-10", amountCents: -3_000 }),
     ], TODAY);
 
@@ -521,5 +521,44 @@ describe("money set aside counts as saved", () => {
     assert.deepEqual(subcategoryGaps([derived({ id: "cdb", categoryId: "03000000", amountCents: -5_000 })], TODAY), [
       { category: "03000000", count: 1, spentCents: 0 },
     ]);
+  });
+});
+
+describe("a bill payment stamped by the read (ADR-0018)", () => {
+  const stamped = (overrides: Parameters<typeof derived>[0]): CountedTransaction => ({ ...derived(overrides), billPayment: true });
+
+  it("leaves both sides out of spent and received, and keeps them in their groups' total and count", () => {
+    const result = aggregate([
+      stamped({ id: "debit", accountType: "BANK", categoryId: "05000000", amountCents: -30_000 }),
+      stamped({ id: "credit", accountType: "CREDIT", categoryId: "05060000", amountCents: 30_000 }),
+      derived({ id: "food", categoryId: "11000000", amountCents: -1_000 }),
+    ], TODAY);
+    const transfers = result.groups.find((group) => groupKey(group) === "05000000");
+
+    assert.equal(result.spentCents, 1_000);
+    assert.equal(result.receivedCents, 0);
+    assert.deepEqual([transfers?.spentCents, transfers?.receivedCents, transfers?.totalCents, transfers?.count], [0, 0, 0, 2]);
+  });
+
+  it("still counts a stamped savings pot as saved: the pot rule comes first", () => {
+    const result = aggregate([stamped({ categoryId: "05060000", operationType: POT, amountCents: -5_000 })], TODAY);
+
+    assert.deepEqual(result.saved, { depositedCents: 5_000, withdrawnCents: 0 });
+  });
+
+  it("leaves a stamped investment row out rather than counting it as saved", () => {
+    const result = aggregate([stamped({ categoryId: "03000000", amountCents: -5_000 })], TODAY);
+
+    assert.deepEqual([result.spentCents, result.saved.depositedCents], [0, 0]);
+  });
+
+  it("follows the sign for a stamped row the user corrected", () => {
+    const result = aggregate([stamped({ categoryId: "05000000", category: "11000000", categorySrc: "override", subcategory: null, amountCents: -5_000 })], TODAY);
+
+    assert.equal(result.spentCents, 5_000);
+  });
+
+  it("counts an unstamped checking debit only Pluggy called a card bill payment", () => {
+    assert.equal(aggregate([derived({ accountType: "BANK", categoryId: "05100000", amountCents: -5_000 })], TODAY).spentCents, 5_000);
   });
 });
