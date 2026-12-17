@@ -22,6 +22,7 @@ import {
   registerSaveSpendingGroup,
   registerUpdateSpendingGroup,
 } from "./tools/spending-groups.ts";
+import { registerGetSpendingGroupsStatus } from "./tools/spending-groups-status.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
 import { registerSummarizeTransactions, registerListTransactions } from "./tools/transactions.ts";
 import { registerGetInvestments } from "./tools/investments.ts";
@@ -72,6 +73,7 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerUpdateSpendingGroup,
   registerDeleteSpendingGroup,
   registerListSpendingGroups,
+  registerGetSpendingGroupsStatus,
 ];
 
 function toolDeps(options: { readonly source: Source; readonly log: Logger }): ToolDeps {

@@ -107,4 +107,20 @@ describe("spending groups end to end", () => {
       await close();
     }
   });
+
+  it("sees that total in getSpendingGroupsStatus, with the limit it is measured against", async () => {
+    const { call, close } = await connect();
+    try {
+      await call("saveSpendingGroup", { name: "Delivery", purpose: "Food brought home", match: DELIVERY, monthlyLimitCents: 30_000 });
+      const status = await call("getSpendingGroupsStatus", {}) as { readonly groups: readonly Payload[] };
+      const [group] = status.groups;
+      assert.equal(group?.["spent"], "65.00");
+      assert.equal(group["rows"], 2);
+      const limit = group["limit"] as Payload;
+      assert.equal(limit["status"], "ok");
+      assert.equal(limit["usedPercent"], "21.7");
+    } finally {
+      await close();
+    }
+  });
 });
