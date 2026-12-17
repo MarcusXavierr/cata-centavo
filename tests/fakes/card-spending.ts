@@ -72,6 +72,7 @@ export function cardSpendingDeps(rows: readonly Transaction[], today = "2026-12-
     source,
     reader: source.reader,
     writer: source.writer,
+    spendingGroups: source.spendingGroups ?? null,
     clock: fixedClock(new Date(`${today}T15:00:00.000Z`)),
     log: fakeLogger(),
     bankCalls: source.bank.calls,

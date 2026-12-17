@@ -94,4 +94,17 @@ describe("spending groups end to end", () => {
       await close();
     }
   });
+
+  it("reads the month through summarizeTransactions with group, equal to the match by purchase date", async () => {
+    const { call, close, range } = await connect();
+    try {
+      await call("saveSpendingGroup", { name: "Delivery", purpose: "Food brought home", match: DELIVERY, monthlyLimitCents: 30_000 });
+      const byGroup = await call("summarizeTransactions", { ...range, group: "Delivery" });
+      const byMatch = await call("summarizeTransactions", { ...range, match: DELIVERY, cardsBy: "date" });
+      assert.equal(byGroup["spent"], byMatch["spent"]);
+      assert.equal(byGroup["spent"], "65.00");
+    } finally {
+      await close();
+    }
+  });
 });

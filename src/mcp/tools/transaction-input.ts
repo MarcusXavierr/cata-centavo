@@ -25,6 +25,7 @@ export const transactionFilterFields = z.object({
   accountSubtype: z.string().min(1).optional(),
   search: searchInput.optional(),
   match: matchInput.optional(),
+  group: z.string().min(1).optional(),
 });
 
 /** One date range on its own, checked the same way as the top-level one, so an error names the period it came from. */

@@ -992,3 +992,17 @@ describe("the match descriptions", () => {
     assert.match(LIST_TRANSACTIONS_DESCRIPTION, /The cursor belongs to the exact filters used for the request, `search` and `match` included\./u);
   });
 });
+
+describe("the group descriptions", () => {
+  for (const [name, description] of [["summarizeTransactions", SUMMARIZE_TRANSACTIONS_DESCRIPTION], ["compareSpending", COMPARE_SPENDING_DESCRIPTION]] as const) {
+    it(`${name} says group uses the saved match and counts cards by purchase date unless cardsBy is passed`, () => {
+      assert.match(description, /`group` takes the name of a saved spending group and uses its saved `match`, so it cannot be combined with `match`/u);
+      assert.match(description, /With `group`, card purchases count by purchase date unless you pass `cardsBy`/u);
+      assert.match(description, /`getSpendingGroupsStatus`/u);
+    });
+  }
+
+  it("listTransactions says group lists what the saved match catches", () => {
+    assert.match(LIST_TRANSACTIONS_DESCRIPTION, /`group` takes the name of a saved spending group and lists the rows its saved `match` catches\. It cannot be combined with `match`\./u);
+  });
+});
