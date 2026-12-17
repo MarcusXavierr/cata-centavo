@@ -109,7 +109,7 @@ describe("replaceAccount", () => {
 
   it("round-trips every field, including the detail columns", () => {
     const store = storeFor();
-    const row = tx({ id: "a", mcc: "5814", billId: "bill-1", billForecastDate: "2026-09", instalmentNumber: 3, instalmentTotal: 12, document: "12345678900", counterpartyName: "MARIA", paymentMethod: "PIX", originalAmountCents: -2_000, originalCurrency: "USD", purchaseDate: "2026-04-20", operationType: "TRANSFERENCIA_SALDO_RESERVADO" });
+    const row = tx({ id: "a", mcc: "5814", billId: "bill-1", billForecastDate: "2026-09", instalmentNumber: 3, instalmentTotal: 12, document: "12345678900", counterpartyName: "MARIA", paymentMethod: "PIX", originalAmountCents: -2_000, originalCurrency: "USD", purchaseDate: "2026-04-20", operationType: "TRANSFERENCIA_SALDO_RESERVADO", descriptionRaw: "VINDI*EXEMPLO COM 01/03", cardLastFour: "0042", merchantBusinessName: "EXEMPLO COMERCIO LTDA", merchantCnpj: "12345678000195", merchantCnae: "4711302" });
 
     store.replaceAccount("acc-1", "conn-1", [row], null);
 
@@ -136,6 +136,23 @@ describe("replaceAccount", () => {
 
     assert.equal(store.query(filterFor(["acc-1"]))[0]?.operationType, "TRANSFERENCIA_SALDO_RESERVADO");
     assert.equal(store.byIds(["t-1"])[0]?.operationType, "TRANSFERENCIA_SALDO_RESERVADO");
+  });
+
+  it("re-reads the identity fields after an upsert of the same id, by id and by query", () => {
+    const store = storeFor();
+    store.replaceAccount("acc-1", "conn-1", [tx({ id: "t-1" })], null);
+    const identity = { descriptionRaw: "VINDI*EXEMPLO COM 01/03", cardLastFour: "7781", merchantBusinessName: "EXEMPLO COMERCIO LTDA", merchantCnpj: "12345678000195", merchantCnae: "4711302" };
+    store.replaceAccount("acc-1", "conn-1", [tx({ id: "t-1", ...identity })], null);
+
+    for (const read of [store.query(filterFor(["acc-1"]))[0], store.byIds(["t-1"])[0]]) {
+      assert.deepEqual({
+        descriptionRaw: read?.descriptionRaw,
+        cardLastFour: read?.cardLastFour,
+        merchantBusinessName: read?.merchantBusinessName,
+        merchantCnpj: read?.merchantCnpj,
+        merchantCnae: read?.merchantCnae,
+      }, identity);
+    }
   });
 
   it("reads a row without an operation code back as null", () => {

@@ -190,12 +190,25 @@ const PARTY = z.object({
 
 export const PAYMENT_DATA = z.object({ payer: PARTY.nullish(), receiver: PARTY.nullish(), paymentMethod: z.string().nullish() });
 
+/**
+ * Pluggy's enrichment block naming the business behind a charge. Seen on 0 of
+ * 3,323 rows measured on 2026-12-16 and on 22.4% in July 2026 (ADR-0021).
+ * Members are nullish because nobody has measured how absence looks inside it,
+ * and a schema too strict here would refuse the whole page.
+ */
+export const MERCHANT = z.object({
+  businessName: z.string().nullish(),
+  cnpj: z.string().nullish(),
+  cnae: z.string().nullish(),
+});
+
 export const TRANSACTION = z.object({
   id: z.string(),
   accountId: z.string(),
   date: z.string(),
   description: z.string(),
   descriptionRaw: z.string().nullish(),
+  merchant: MERCHANT.nullish(),
   amount: z.number(),
   amountInAccountCurrency: z.number().nullish(),
   currencyCode: z.string().nullish(),

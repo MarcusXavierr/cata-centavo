@@ -45,8 +45,9 @@ type OriginalDetails = Pick<Transaction, "originalAmountCents" | "originalCurren
 type PaymentDetails = Pick<Transaction, "document" | "counterpartyName" | "paymentMethod">;
 type CardDetails = Pick<
   Transaction,
-  "mcc" | "billId" | "billForecastDate" | "instalmentNumber" | "instalmentTotal" | "purchaseDate"
+  "mcc" | "billId" | "billForecastDate" | "instalmentNumber" | "instalmentTotal" | "purchaseDate" | "cardLastFour"
 >;
+type IdentityDetails = Pick<Transaction, "descriptionRaw" | "merchantBusinessName" | "merchantCnpj" | "merchantCnae">;
 
 function originalDetails(wire: WireTransaction, sign: 1 | -1): OriginalDetails {
   const foreign = wire.amountInAccountCurrency !== null && wire.amountInAccountCurrency !== undefined;
@@ -102,6 +103,7 @@ function cardDetails(wire: WireTransaction): CardDetails {
       instalmentNumber: null,
       instalmentTotal: null,
       purchaseDate: null,
+      cardLastFour: null,
     };
   }
 
@@ -116,7 +118,40 @@ function cardMetadataDetails(metadata: CardMetadata): CardDetails {
     instalmentNumber: numberOrNull(metadata.installmentNumber),
     instalmentTotal: numberOrNull(metadata.totalInstallments),
     purchaseDate: stringOrNull(metadata.purchaseDate),
+    cardLastFour: lastFourDigits(metadata.cardNumber),
   };
+}
+
+/** Only the last four digits are ever kept, even if Pluggy one day sends the whole number. */
+function lastFourDigits(value: string | undefined): string | null {
+  return toDigits(value)?.slice(-4) ?? null;
+}
+
+/**
+ * The raw description and the merchant Pluggy's enrichment names. Blank text
+ * becomes absence, so the details never show an empty value.
+ */
+function identityDetails(wire: WireTransaction): IdentityDetails {
+  const descriptionRaw = textOrNull(wire.descriptionRaw);
+  if (wire.merchant === null || wire.merchant === undefined) {
+    return { descriptionRaw, merchantBusinessName: null, merchantCnpj: null, merchantCnae: null };
+  }
+
+  return {
+    descriptionRaw,
+    merchantBusinessName: textOrNull(wire.merchant.businessName),
+    merchantCnpj: toDigits(wire.merchant.cnpj),
+    merchantCnae: textOrNull(wire.merchant.cnae),
+  };
+}
+
+/** `null` for a missing or blank value; anything else verbatim, untrimmed. */
+function textOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined || value.trim() === "") {
+    return null;
+  }
+
+  return value;
 }
 
 function mccOf(value: number | undefined): string | null {
@@ -150,11 +185,13 @@ export function toTransaction(wire: WireTransaction, account: Account): Transact
   const original = originalDetails(wire, sign);
   const payment = paymentDetails(wire, amountCents);
   const card = cardDetails(wire);
+  const identity = identityDetails(wire);
 
   return {
     ...original,
     ...payment,
     ...card,
+    ...identity,
     id: wire.id,
     accountId: account.id,
     connectionId: account.connectionId,

@@ -159,6 +159,16 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE transactions ADD COLUMN operation_type TEXT;
     `,
   },
+  {
+    to: 7,
+    up: `
+      ALTER TABLE transactions ADD COLUMN description_raw TEXT;
+      ALTER TABLE transactions ADD COLUMN card_last_four TEXT;
+      ALTER TABLE transactions ADD COLUMN merchant_business_name TEXT;
+      ALTER TABLE transactions ADD COLUMN merchant_cnpj TEXT;
+      ALTER TABLE transactions ADD COLUMN merchant_cnae TEXT;
+    `,
+  },
 ];
 
 /**

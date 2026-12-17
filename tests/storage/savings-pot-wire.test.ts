@@ -123,7 +123,7 @@ describe("a savings pot from Pluggy's JSON to the totals", () => {
       stampPreviousCache(paths.cacheDb);
       const { reader, walks, databases } = readerOver(paths);
 
-      assert.equal(databases.db.prepare("PRAGMA main.user_version").get()?.["user_version"], 6);
+      assert.equal(databases.db.prepare("PRAGMA main.user_version").get()?.["user_version"], 7);
       await reader.load([ITEM]);
 
       assert.equal(walks.length, 1);

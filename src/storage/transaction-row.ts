@@ -37,6 +37,11 @@ export function rowToTransaction(row: Record<string, unknown>): Transaction {
     instalmentTotal: nullableNumber(row["instalment_total"]),
     purchaseDate: nullableString(row["purchase_date"]),
     operationType: nullableString(row["operation_type"]),
+    descriptionRaw: nullableString(row["description_raw"]),
+    cardLastFour: nullableString(row["card_last_four"]),
+    merchantBusinessName: nullableString(row["merchant_business_name"]),
+    merchantCnpj: nullableString(row["merchant_cnpj"]),
+    merchantCnae: nullableString(row["merchant_cnae"]),
   };
 }
 
@@ -64,7 +69,8 @@ export function transactionValues(row: Transaction, log: Logger): readonly (stri
     row.originalCurrency, row.description, row.descriptionNorm, row.categoryId, row.document,
     row.counterpartyName, row.paymentMethod, row.mcc, row.billId, row.instalmentNumber,
     row.billForecastDate, row.instalmentTotal, row.purchaseDate, topCategoryFor(row, log),
-    row.operationType,
+    row.operationType, row.descriptionRaw, row.cardLastFour, row.merchantBusinessName,
+    row.merchantCnpj, row.merchantCnae,
   ];
 }
 

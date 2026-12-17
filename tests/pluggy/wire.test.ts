@@ -83,6 +83,26 @@ test("a transaction whose operation code is not a string fails the page", () => 
   assert.throws(() => TRANSACTION_PAGE.parse(operationTypeRow({ operationType: 42 })));
 });
 
+test("a transaction's merchant parses whether Pluggy sends it null, omits it or fills it", () => {
+  const merchant = { name: "EXEMPLO", businessName: "EXEMPLO COMERCIO LTDA", cnpj: "12.345.678/0001-95", cnae: "4711302", category: "Supermercados" };
+
+  assert.equal(TRANSACTION_PAGE.parse(operationTypeRow({ merchant: null })).results[0]?.merchant, null);
+  assert.equal(TRANSACTION_PAGE.parse(operationTypeRow({})).results[0]?.merchant, undefined);
+  assert.deepEqual(TRANSACTION_PAGE.parse(operationTypeRow({ merchant })).results[0]?.merchant, {
+    businessName: "EXEMPLO COMERCIO LTDA",
+    cnpj: "12.345.678/0001-95",
+    cnae: "4711302",
+  });
+});
+
+test("a merchant whose members Pluggy sends as null still parses", () => {
+  assert.doesNotThrow(() => TRANSACTION_PAGE.parse(operationTypeRow({ merchant: { businessName: null, cnpj: null, cnae: null } })));
+});
+
+test("a merchant whose CNPJ is not a string fails the page", () => {
+  assert.throws(() => TRANSACTION_PAGE.parse(operationTypeRow({ merchant: { cnpj: 12345678000195 } })));
+});
+
 test("a credit's payer parses next to its receiver", () => {
   const page = TRANSACTION_PAGE.parse({
     results: [{

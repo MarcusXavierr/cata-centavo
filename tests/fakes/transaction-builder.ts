@@ -29,6 +29,11 @@ export function tx(overrides: Partial<Transaction> = {}): Transaction {
     instalmentTotal: null,
     purchaseDate: null,
     operationType: null,
+    descriptionRaw: null,
+    cardLastFour: null,
+    merchantBusinessName: null,
+    merchantCnpj: null,
+    merchantCnae: null,
     ...overrides,
   };
 }
