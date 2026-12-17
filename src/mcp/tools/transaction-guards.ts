@@ -55,12 +55,21 @@ export function messageOf(error: unknown): string {
  * known once loaded; it runs right after loading and before any query.
  */
 export function matchAccountRefusal(match: RawTransactionMatch | undefined, accounts: readonly Account[]): string | null {
+  const problem = unknownMatchAccount(match, accounts);
+  if (problem === null) {
+    return null;
+  }
+  return `Invalid transaction filters: ${problem}.`;
+}
+
+/** The first `accountId` condition naming an account that is not connected, as `match.<path>.accountId is not …`; `null` when none does. */
+export function unknownMatchAccount(match: RawTransactionMatch | undefined, accounts: readonly Account[]): string | null {
   const known = new Set(accounts.map((account) => account.id));
   const unknown = matchAccountIds(match).find(({ accountId }) => !known.has(accountId));
   if (unknown === undefined) {
     return null;
   }
-  return `Invalid transaction filters: match.${unknown.path}.accountId is not one of the connected accounts.`;
+  return `match.${unknown.path}.accountId is not one of the connected accounts`;
 }
 
 function matchAccountIds(match: RawTransactionMatch | undefined): readonly { readonly path: string; readonly accountId: string }[] {

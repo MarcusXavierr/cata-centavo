@@ -16,6 +16,12 @@ import { registerListInstalmentPlans } from "./tools/instalment-plans.ts";
 import { registerListRecurringPayments } from "./tools/recurring-payments.ts";
 import { registerListSources } from "./tools/sources.ts";
 import { registerPreviewSpendingGroup } from "./tools/preview-spending-group.ts";
+import {
+  registerDeleteSpendingGroup,
+  registerListSpendingGroups,
+  registerSaveSpendingGroup,
+  registerUpdateSpendingGroup,
+} from "./tools/spending-groups.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
 import { registerSummarizeTransactions, registerListTransactions } from "./tools/transactions.ts";
 import { registerGetInvestments } from "./tools/investments.ts";
@@ -62,12 +68,16 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerListRecurringPayments,
   registerListSources,
   registerPreviewSpendingGroup,
+  registerSaveSpendingGroup,
+  registerUpdateSpendingGroup,
+  registerDeleteSpendingGroup,
+  registerListSpendingGroups,
 ];
 
 function toolDeps(options: { readonly source: Source; readonly log: Logger }): ToolDeps {
   const clock: Clock = { now: () => new Date() };
   if (!options.source.ok) {
-    return { source: options.source, log: options.log, reader: null, writer: null, closingDays: null, clock };
+    return { source: options.source, log: options.log, reader: null, writer: null, closingDays: null, spendingGroups: null, clock };
   }
   return {
     source: options.source,
@@ -75,6 +85,7 @@ function toolDeps(options: { readonly source: Source; readonly log: Logger }): T
     reader: options.source.reader,
     writer: options.source.writer,
     closingDays: options.source.closingDays ?? null,
+    spendingGroups: options.source.spendingGroups ?? null,
     clock,
   };
 }

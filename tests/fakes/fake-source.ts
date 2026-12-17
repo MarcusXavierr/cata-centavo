@@ -1,7 +1,10 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import type { Source } from "../../src/mcp/source.ts";
 import { createTransactionReader } from "../../src/core/transactions.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
+import { createSpendingGroupStore } from "../../src/storage/spending-groups.ts";
 import { createTransactionStore } from "../../src/storage/transactions.ts";
 import { toFailure } from "../../src/pluggy/errors.ts";
 import { fakeBank, threeConnections } from "./fake-bank.ts";
@@ -17,6 +20,8 @@ export type FakeSourceOptions = Pick<
 >;
 export type FakeSource = Extract<Source, { readonly ok: true }> & {
   readonly bank: FakeBank;
+  /** The in-memory cache with `userdata` attached, for tests that write a row the tools would refuse. */
+  readonly db: DatabaseSync;
 };
 
 const dummyWriter: CategoryWriter = {
@@ -93,10 +98,8 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     ...historyFields,
     ...unreachableConsentFields,
   });
-  const store = createTransactionStore(
-    openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" }),
-    fakeLogger(),
-  );
+  const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+  const store = createTransactionStore(db, fakeLogger());
 
   const reader = createTransactionReader({ bank, store, toFailure, log: fakeLogger(), clock: { now: () => new Date() } });
 
@@ -107,5 +110,7 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     toFailure,
     reader,
     writer: dummyWriter,
+    spendingGroups: createSpendingGroupStore(db),
+    db,
   };
 }
