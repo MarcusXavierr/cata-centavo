@@ -84,3 +84,30 @@ function joined(fragments: readonly SqlFragment[], operator: string): SqlFragmen
     parameters: fragments.flatMap((fragment) => fragment.parameters),
   };
 }
+
+/** The prefix of the flag columns `matchFlags` selects, numbered in `conditionLayout` order. */
+export const FLAG_COLUMN = "match_flag_";
+
+/**
+ * One `0`/`1` column per condition of `match`, in `conditionLayout` order, and
+ * the condition that keeps a row when any condition of an `any` rule holds.
+ * The preview combines these flags in JS; the conditions themselves are the
+ * same fragments `matchCondition` uses.
+ */
+export type MatchFlags = {
+  readonly select: string;
+  readonly anyCondition: string;
+  readonly parameters: readonly (string | number)[];
+  readonly count: number;
+};
+
+export function matchFlags(match: TransactionMatch): MatchFlags {
+  const caught = match.any.flatMap(ruleFragments);
+  const fragments = [...caught, ...(match.exclude ?? []).flatMap(ruleFragments)];
+  return {
+    select: fragments.map((fragment, index) => `${fragment.sql} AS ${FLAG_COLUMN}${String(index)}`).join(", "),
+    anyCondition: `(${caught.map((_fragment, index) => `${FLAG_COLUMN}${String(index)}`).join(" OR ")})`,
+    parameters: fragments.flatMap((fragment) => fragment.parameters),
+    count: fragments.length,
+  };
+}

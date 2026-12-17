@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import type { TransactionFilter } from "../../src/core/contracts.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
-import { normalizeMatch, type RawTransactionMatch } from "../../src/core/transaction-match.ts";
+import { conditionLayout, evaluateFlags, normalizeMatch, type RawTransactionMatch } from "../../src/core/transaction-match.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
 import { createTransactionStore } from "../../src/storage/transactions.ts";
@@ -162,5 +162,66 @@ describe("match: the regex function", () => {
     const { db } = storeWithRows();
     const second = createTransactionStore(db, fakeLogger());
     assert.deepEqual(sortedIds(second.query(matching({ any: [{ regex: "^uber" }] }))), ["b-uber"]);
+  });
+});
+
+describe("match: the SQL combiner and the JS combiner over SQL flags select the same rows", () => {
+  const { store } = storeWithRows();
+  const EVERY_KIND: RawTransactionMatch = {
+    any: [{
+      category: "05000000", document: "12345678000190", cnpjRoot: "12345678", text: "PIX", regex: "loja",
+      accountId: "acc-bank", accountType: "BANK", paymentMethod: "PIX", amount: { minAmountCents: -3_000 },
+    }, { mcc: "5812" }],
+  };
+  const MATCHES: readonly { readonly name: string; readonly match: RawTransactionMatch }[] = [
+    { name: "a single rule", match: { any: [{ paymentMethod: "PIX" }] } },
+    { name: "an AND rule", match: { any: [{ regex: "ifood", paymentMethod: "PIX" }] } },
+    { name: "three rules", match: { any: [{ mcc: "742" }, { text: "uber" }, { cnpjRoot: "12345678" }] } },
+    { name: "an exclude on a nullable column", match: { any: [{ regex: "ifood" }], exclude: [{ paymentMethod: "PIX" }] } },
+    { name: "two excludes", match: { any: [{ accountType: "CREDIT" }, { paymentMethod: "PIX" }], exclude: [{ mcc: "742" }, { document: "12345678901" }] } },
+    { name: "a rule that matches nothing", match: { any: [{ text: "nothing like this" }, { category: "11000000" }] } },
+    { name: "every kind at once", match: EVERY_KIND },
+    { name: "the delivery match", match: { any: [{ category: "11020000" }, { regex: "ifood|rappi" }, { regex: "ifood", paymentMethod: "PIX" }], exclude: [{ text: "ifood mercado" }] } },
+  ];
+
+  for (const { name, match } of MATCHES) {
+    it(name, () => {
+      const normalized = normalizeMatch(match);
+      const bySql = store.query({ ...WIDE, match: normalized }).map((row) => row.id);
+      const flagged = store.flagMatch(WIDE, normalized);
+      const byJs = flagged.filter(({ flags }) => evaluateFlags(conditionLayout(normalized), flags).matched).map(({ row }) => row.id);
+      assert.deepEqual(byJs, bySql);
+      assert.ok(flagged.length > 0);
+      for (const { flags } of flagged) {
+        assert.equal(flags.length, conditionLayout(normalized).length);
+        assert.ok(flags.every((flag) => typeof flag === "boolean"));
+        assert.ok(flags.some((flag) => flag));
+      }
+    });
+  }
+
+  it("flags each condition of a partly met rule, and returns rows newest first", () => {
+    const match = normalizeMatch({ any: [{ regex: "ifood", paymentMethod: "PIX" }] });
+    const flagged = store.flagMatch(WIDE, match);
+    assert.deepEqual(flagged.map(({ row, flags }) => ({ id: row.id, flags })), [
+      { id: "b-late", flags: [false, true] },
+      { id: "c-mercado", flags: [true, false] },
+      { id: "c-ifood", flags: [true, false] },
+      { id: "b-ifood-pix", flags: [true, true] },
+      { id: "b-cpf", flags: [false, true] },
+      { id: "b-other", flags: [false, true] },
+      { id: "b-branch1", flags: [false, true] },
+    ]);
+  });
+
+  it("returns no row whose only true flags belong to an exclude", () => {
+    const flagged = store.flagMatch(WIDE, normalizeMatch({ any: [{ mcc: "742" }], exclude: [{ paymentMethod: "PIX" }] }));
+    assert.deepEqual(flagged.map(({ row }) => row.id), ["c-vet"]);
+  });
+
+  it("keeps to the filter's accounts and dates, and ignores the filter's own match", () => {
+    const filter: TransactionFilter = { ...WIDE, accountIds: ["acc-card"], from: "2026-05-21", to: "2026-05-22", match: normalizeMatch({ any: [{ text: "nothing" }] }) };
+    const flagged = store.flagMatch(filter, normalizeMatch({ any: [{ amount: { maxAmountCents: 0 } }] }));
+    assert.deepEqual(flagged.map(({ row }) => row.id), ["c-99pop", "c-vet"]);
   });
 });

@@ -53,6 +53,7 @@ function recordingStore(rows: readonly ReturnType<typeof tx>[] = []): StoreFixtu
       return selected.map((row) => derived(row));
     },
     byIds: () => [],
+    flagMatch: () => [],
     cardRows: () => [],
     dataThrough: (accountIds) => new Map(accountIds.map((accountId) => [connectionFor(accountId), "2026-06-30"])),
     rememberOwner: () => undefined,
@@ -109,6 +110,7 @@ function depsWith(options: DependencyOptions = {}): ToolDeps & { readonly filter
   const reader: TransactionReader = {
     load: async () => loadResult,
     query: (filter) => fixture.store.query(filter),
+    flagMatch: (filter, match) => fixture.store.flagMatch(filter, match),
     byIds: (ids) => fixture.store.byIds(ids),
     cardRows: (accountId) => fixture.store.cardRows(accountId),
     dataThrough: (accountIds, today) => fixture.store.dataThrough(accountIds, today),

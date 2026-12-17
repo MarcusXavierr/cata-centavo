@@ -168,6 +168,7 @@ function readerFixture(options: ReaderFixtureOptions = {}): {
       },
       query: () => [],
       byIds: () => [],
+      flagMatch: () => [],
       cardRows: (accountId) => {
         calls.push(`cardRows:${accountId}`);
         return rows;

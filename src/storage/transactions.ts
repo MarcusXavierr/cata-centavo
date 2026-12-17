@@ -1,11 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Clock, Logger, TransactionFilter, TransactionStore } from "../core/contracts.ts";
+import type { Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore } from "../core/contracts.ts";
+import type { TransactionMatch } from "../core/transaction-match.ts";
 import type { DerivedTransaction, Transaction } from "../core/transaction.ts";
 import { categoryCondition } from "./category-filter.ts";
 import { DERIVED_COLUMNS } from "./category-sql.ts";
 import { harvest } from "./harvest.ts";
-import { matchCondition, type SqlFragment } from "./match-sql.ts";
+import { FLAG_COLUMN, matchCondition, matchFlags, type SqlFragment } from "./match-sql.ts";
 import { ownerWriter } from "./owners.ts";
 import { registerMatchFunctions } from "./regexp-function.ts";
 import { placeholders, rowConditions } from "./transaction-filters.ts";
@@ -73,6 +74,7 @@ export function createTransactionStore(db: DatabaseSync, log: Logger, clock: Clo
     },
     query: (filter) => queryTransactions(db, filter),
     byIds: (ids) => findByIds(db, ids),
+    flagMatch: (filter, match) => flagMatch(db, filter, match),
     cardRows: (accountId) => findCardRows(db, accountId),
     dataThrough: (accountIds, today) => readDataThrough(db, accountIds, today),
     rememberOwner: ownerWriter(db, clock),
@@ -162,6 +164,19 @@ function buildQuery(filter: TransactionFilter): { readonly sql: string; readonly
   }
 
   return { sql, parameters };
+}
+
+/** The derived rows `filter` selects with one flag per condition of `match`; the flags are built in `match-sql.ts`. */
+function flagMatch(db: DatabaseSync, filter: TransactionFilter, match: TransactionMatch): readonly FlaggedTransaction[] {
+  const { conditions, parameters } = rowConditions(filter);
+  const flags = matchFlags(match);
+  const sql = `WITH derived AS (
+    SELECT t.${TRANSACTION_COLUMNS.join(", t.")}, ${DERIVED_COLUMNS}
+    FROM transactions t
+    WHERE ${conditions.join(" AND ")}
+  ) SELECT * FROM (SELECT *, ${flags.select} FROM derived) WHERE ${flags.anyCondition} ORDER BY local_date DESC, id DESC`;
+  const rows = db.prepare(sql).all(...parameters, ...flags.parameters) as Record<string, unknown>[];
+  return rows.map((row) => ({ row: rowToDerived(row), flags: Array.from({ length: flags.count }, (_unused, index) => row[`${FLAG_COLUMN}${String(index)}`] === 1) }));
 }
 
 function findByIds(db: DatabaseSync, ids: readonly string[]): readonly DerivedTransaction[] {

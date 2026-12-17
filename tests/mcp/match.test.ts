@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
+import { todayIn } from "../../src/core/date.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
 import { createServer } from "../../src/mcp/server.ts";
 import { creditCard } from "../fakes/card-spending.ts";
@@ -156,6 +157,28 @@ describe("match end to end", () => {
     }
   });
 
+  it("keeps money set aside apart under a match, and compares it exactly as two summaries would", async () => {
+    const setAside = [
+      bank("invest-in", "2026-05-03", { categoryId: "03000000", descriptionNorm: "APLICACAO CDB IFOOD", amountCents: -20_000 }),
+      bank("pot-out", "2026-04-08", { categoryId: "05060000", descriptionNorm: "DINHEIRO RETIRADO IFOOD", amountCents: 3_000 }, { operationType: "TRANSFERENCIA_SALDO_RESERVADO" }),
+    ];
+    const { call, close } = await connect([...ROWS, ...setAside]);
+    try {
+      const comparison = await call("compareSpending", { periodA: APRIL, periodB: MAY, match: DELIVERY });
+      const april = await call("summarizeTransactions", { ...APRIL, match: DELIVERY });
+      const may = await call("summarizeTransactions", { ...MAY, match: DELIVERY });
+      const periods = comparison as unknown as { readonly periodA: Record<string, unknown>; readonly periodB: Record<string, unknown> };
+      assert.equal(may.spent, "160.00");
+      assert.equal(april.spent, "35.00");
+      assert.deepEqual(may["saved"], { deposited: "200.00", withdrawn: "0.00", net: "200.00" });
+      assert.deepEqual(april["saved"], { deposited: "0.00", withdrawn: "30.00", net: "-30.00" });
+      assert.deepEqual([periods.periodA["spent"], periods.periodA["saved"]], [april.spent, april["saved"]]);
+      assert.deepEqual([periods.periodB["spent"], periods.periodB["saved"]], [may.spent, may["saved"]]);
+    } finally {
+      await close();
+    }
+  });
+
   it("ANDs the match with the other filters", async () => {
     const { call, close } = await connect();
     try {
@@ -173,6 +196,34 @@ describe("match end to end", () => {
       assert.equal(result.isError, true);
       assert.match(result.text, /does not compile: Invalid regular expression/u);
       assert.match(result.text, /"match",\s*"any",\s*1,\s*"regex"/u);
+    } finally {
+      await close();
+    }
+  });
+
+  it("lists previewSpendingGroup and previews the match with the current month equal to its summary by purchase date", async () => {
+    const today = todayIn({ now: () => new Date() });
+    const month = today.slice(0, 7);
+    const firstDay = `${month}-01`;
+    const { client, call, close } = await connect([
+      card("now-ifood", firstDay, { categoryId: "11020000", descriptionNorm: "IFOOD *RESTAURANTE X", amountCents: -4_500 }),
+      card("now-mercado", firstDay, { categoryId: "11010000", descriptionNorm: "IFOOD MERCADO SP", amountCents: -8_000 }),
+    ]);
+    try {
+      const tools = await client.listTools();
+      assert.ok(tools.tools.some((tool) => tool.name === "previewSpendingGroup"));
+
+      const previewed = await call("previewSpendingGroup", { match: DELIVERY }) as unknown as { readonly months: readonly Record<string, unknown>[] };
+      assert.equal(previewed.months.length, 7);
+      const current = previewed.months.at(-1);
+      assert.equal(current?.["month"], month);
+      assert.equal(current["partial"], true);
+      assert.equal(previewed.months.filter((entry) => entry["partial"] === true).length, 1);
+
+      const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+      const summary = await call("summarizeTransactions", { startDate: firstDay, endDate: `${month}-${String(lastDay)}`, match: DELIVERY, cardsBy: "date" });
+      assert.equal(current["spent"], summary.spent);
+      assert.equal(summary.spent, "45.00");
     } finally {
       await close();
     }

@@ -64,6 +64,7 @@ describe("MCP server", () => {
       "listInstalmentPlans",
       "listRecurringPayments",
       "listSources",
+      "previewSpendingGroup",
     ]);
     for (const name of ["summarizeTransactions", "listTransactions"]) {
       const properties = result.tools.find((tool) => tool.name === name)?.inputSchema.properties as Record<string, { type?: string }> | undefined;

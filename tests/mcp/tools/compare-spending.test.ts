@@ -42,6 +42,7 @@ function depsWith(options: DepsOptions = {}): Deps {
       return rows.filter((row) => row.localDate >= filter.from && row.localDate <= filter.to).map((row) => derived(row));
     },
     byIds: () => [],
+    flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map([["conn-1", "2026-11-30"]]),
   };

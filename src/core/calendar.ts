@@ -84,3 +84,26 @@ export function daysInMonth(year: number, month: number): number {
 function isLeapYear(year: number): boolean {
   return year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
 }
+
+/** One whole calendar month; `partial` when it is the month still in progress. */
+export type PreviewMonth = {
+  readonly month: string;
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly partial: boolean;
+};
+
+const PREVIEW_FULL_MONTHS = 6;
+
+/**
+ * The months a match preview reports: the six full months before `today`'s,
+ * then `today`'s own, marked `partial`. Each covers the whole month, the
+ * current one included, because bill attribution needs whole months.
+ */
+export function previewMonths(today: string): readonly PreviewMonth[] {
+  const current = today.slice(0, 7);
+  return Array.from({ length: PREVIEW_FULL_MONTHS + 1 }, (_unused, index) => {
+    const month = addMonths(current, index - PREVIEW_FULL_MONTHS);
+    return { month, startDate: `${month}-01`, endDate: dayInMonth(month, 31), partial: month === current };
+  });
+}

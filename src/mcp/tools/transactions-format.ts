@@ -113,7 +113,7 @@ export function savedField(saved: Saved): Readonly<Record<string, unknown>> {
   };
 }
 
-function formatGroup(group: TransactionGroup, groupBy: GroupBy, accounts: readonly Account[]): unknown {
+export function formatGroup(group: TransactionGroup, groupBy: GroupBy, accounts: readonly Account[]): unknown {
   const money = {
     spent: toDecimal(group.spentCents),
     received: toDecimal(group.receivedCents),

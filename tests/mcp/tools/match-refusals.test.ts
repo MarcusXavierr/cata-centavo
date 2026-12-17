@@ -7,6 +7,7 @@ import type { TransactionFilter } from "../../../src/core/contracts.ts";
 import type { TransactionReader } from "../../../src/core/transactions.ts";
 import { handleCompareSpending } from "../../../src/mcp/tools/compare-spending.ts";
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
+import { handlePreviewSpendingGroup } from "../../../src/mcp/tools/preview-spending-group.ts";
 import { handleListTransactions, handleSummarizeTransactions } from "../../../src/mcp/tools/transactions.ts";
 import { account, connection } from "../../fakes/fake-bank.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
@@ -28,6 +29,10 @@ function recordingDeps(): Recording {
       return [];
     },
     byIds: () => [],
+    flagMatch: (filter) => {
+      filters.push(filter);
+      return [];
+    },
     cardRows: () => [],
     dataThrough: () => new Map(),
   };
@@ -43,6 +48,7 @@ const TOOLS: readonly Tool[] = [
   { name: "summarizeTransactions", call: (deps, match) => handleSummarizeTransactions(deps, { ...MONTH, match }) },
   { name: "listTransactions", call: (deps, match) => handleListTransactions(deps, { ...MONTH, limit: 10, match }) },
   { name: "compareSpending", call: (deps, match) => handleCompareSpending(deps, { periodA: MONTH, periodB: MONTH, match }) },
+  { name: "previewSpendingGroup", call: (deps, match) => handlePreviewSpendingGroup(deps, { match }) },
 ];
 
 function textOf(result: CallToolResult): string {
