@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import type { Clock, Logger } from "../core/contracts.ts";
+import { SERVER_INSTRUCTIONS } from "./instructions.ts";
 import type { ToolDeps } from "./tools/result.ts";
 import type { Source } from "./source.ts";
 import { registerGetAccounts, registerGetBalanceByAccount } from "./tools/accounts.ts";
@@ -36,7 +37,7 @@ export function createServer(options: {
   readonly version: string;
   readonly log: Logger;
 }): McpServer {
-  const server = new McpServer({ name: "cata-centavo", version: options.version });
+  const server = new McpServer({ name: "cata-centavo", version: options.version }, { instructions: SERVER_INSTRUCTIONS });
   const deps = toolDeps(options);
 
   for (const register of REGISTRARS) {
