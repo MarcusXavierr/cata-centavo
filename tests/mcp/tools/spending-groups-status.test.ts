@@ -4,11 +4,13 @@ import { describe, it } from "node:test";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type { Account } from "../../../src/core/account.ts";
+import { addDays, addMonths } from "../../../src/core/calendar.ts";
+import { daysBetween } from "../../../src/core/date.ts";
 import type { SpendingGroupStore } from "../../../src/core/contracts.ts";
 import { spendingGroupNameKey } from "../../../src/core/spending-groups.ts";
 import type { Transaction } from "../../../src/core/transaction.ts";
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
-import { handleGetSpendingGroupsStatus } from "../../../src/mcp/tools/spending-groups-status.ts";
+import { GET_SPENDING_GROUPS_STATUS_DESCRIPTION, handleGetSpendingGroupsStatus } from "../../../src/mcp/tools/spending-groups-status.ts";
 import { handleSummarizeTransactions } from "../../../src/mcp/tools/transactions.ts";
 import { creditCard } from "../../fakes/card-spending.ts";
 import { account, connection } from "../../fakes/fake-bank.ts";
@@ -279,5 +281,182 @@ describe("getSpendingGroupsStatus: each group on its own", () => {
     const payload = await status({ ...deps, reader: throwing });
     assert.equal(groupNamed(payload, "Boom")["problem"], "Cannot evaluate: regex refused by the database");
     assert.equal(groupNamed(payload, "Padaria")["spent"], "255.00");
+  });
+});
+
+type Projection = Record<string, unknown> & {
+  readonly available: boolean;
+  readonly scheduledUpcoming: { readonly total: string; readonly items: readonly Record<string, unknown>[] };
+  readonly usualVariableRest?: Record<string, unknown>;
+};
+
+function projectionOf(group: Group): Projection {
+  const projection = group["projection"] as Projection | undefined;
+  assert.ok(projection !== undefined, `${group.name} has no projection`);
+  return projection;
+}
+
+const OPENING = row("opening", "2026-05-05", 500_000, { description: "SALARIO", fields: { categoryId: "01000000" } });
+
+describe("getSpendingGroupsStatus: the projection", () => {
+  it("projects one early purchase a month at what was spent, with no pace, and keeps the status from spending", async () => {
+    const deps = statusDeps(EARLY_EACH_MONTH);
+    saveGroup(deps, "Padaria", BAKERY, 30_000);
+    const group = groupNamed(await status(deps), "Padaria");
+    const projection = projectionOf(group);
+    assert.equal(projection.available, true);
+    assert.equal(projection["cutoff"], "2026-12-13");
+    assert.equal(projection["monthsUsed"], 6);
+    assert.deepEqual(projection.usualVariableRest, { median: "0.00", min: "0.00", max: "0.00" });
+    assert.equal(projection["committed"], "255.00");
+    assert.equal(projection["expected"], "255.00");
+    assert.ok(!("incomplete" in projection));
+    assert.equal((group["limit"] as Record<string, unknown>)["status"], "approaching");
+  });
+
+  it("projects a group that spends every day above its limit while its status stays ok", async () => {
+    const days = Array.from({ length: daysBetween("2026-06-01", "2026-12-15") + 1 }, (_unused, index) => addDays("2026-06-01", index));
+    const deps = statusDeps([OPENING, ...days.map((date, index) => row(`cafe-${date}`, date, -1_000 - (index % 3), { description: "CAFE DA ESQUINA" }))]);
+    saveGroup(deps, "Cafe", { any: [{ text: "cafe" }] }, 30_000);
+    const group = groupNamed(await status(deps), "Cafe");
+    const limit = group["limit"] as Record<string, unknown>;
+    assert.equal(limit["status"], "ok");
+    assert.ok(Number(group["spent"]) < 300 && Number(group["spent"]) > 140);
+    assert.ok(Number(projectionOf(group)["expected"]) > 300, String(projectionOf(group)["expected"]));
+  });
+
+  it("counts an instalment once: projected while pending, then in spent once it posts", async () => {
+    const plan = (number: number, date: string) => row(`inst-${String(number)}`, date, -10_000, { description: "LOJA X", card: true, fields: { instalmentNumber: number, instalmentTotal: 10, occurredAt: `${date}T13:00:00.000Z` } });
+    const rows = [OPENING, plan(3, "2026-10-20"), plan(4, "2026-11-20")];
+    const deps = statusDeps(rows);
+    saveGroup(deps, "Loja", { any: [{ text: "loja x" }] });
+    const before = groupNamed(await status(deps), "Loja");
+    const pending = projectionOf(before);
+    assert.equal(before["spent"], "0.00");
+    assert.deepEqual(pending.scheduledUpcoming.items, [{ source: "instalment", description: "LOJA X 05/10", amount: "100.00", expectedOn: "2026-12-20" }]);
+    assert.deepEqual(pending.usualVariableRest, { median: "0.00", min: "0.00", max: "0.00" });
+    assert.equal(pending["committed"], "100.00");
+    assert.equal(pending["expected"], "100.00");
+
+    const posted = statusDeps([...rows, plan(5, "2026-12-20")], { today: "2026-12-21", conns: [{ id: "conn-1", synced: "2026-12-20T12:00:00.000Z" }] });
+    saveGroup(posted, "Loja", { any: [{ text: "loja x" }] });
+    const after = groupNamed(await status(posted), "Loja");
+    assert.equal(after["spent"], "100.00");
+    assert.deepEqual(projectionOf(after).scheduledUpcoming.items, []);
+    assert.equal(projectionOf(after)["expected"], "100.00");
+  });
+
+  it("counts a fee billed as a restarting instalment counter once, as a recurring charge", async () => {
+    const months = Array.from({ length: 17 }, (_unused, index) => addMonths("2025-07", index));
+    const fee = months.map((month, index) => row(`fee-${month}`, `${month}-08`, -1_500, {
+      description: "ANUIDADE CARTAO",
+      card: true,
+      fields: { instalmentNumber: (index % 12) + 1, instalmentTotal: 12, occurredAt: `${month}-08T13:00:00.000Z` },
+    }));
+    const deps = statusDeps([row("opening-2025", "2025-06-05", 500_000, { description: "SALARIO", fields: { categoryId: "01000000" } }), ...fee]);
+    saveGroup(deps, "Anuidade", { any: [{ text: "anuidade" }] });
+    const projection = projectionOf(groupNamed(await status(deps), "Anuidade"));
+    assert.deepEqual(projection.scheduledUpcoming.items.map(({ source, expectedOn }) => ({ source, expectedOn })), [{ source: "recurring", expectedOn: "2026-12-08" }]);
+    assert.equal(projection["committed"], "15.00");
+  });
+
+  it("puts a recurring charge that has not come yet in committed, late once its day has passed", async () => {
+    const streaming = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"].map((month) => row(`stream-${month}`, `${month}-10`, -3_990, { description: "STREAMING PLUS", card: true }));
+    const deps = statusDeps([OPENING, ...streaming, row("bakery", "2026-12-03", -2_000, { description: "PADARIA", card: true })]);
+    saveGroup(deps, "Casa", { any: [{ text: "streaming" }, { text: "padaria" }] });
+    const projection = projectionOf(groupNamed(await status(deps), "Casa"));
+    assert.deepEqual(projection.scheduledUpcoming.items, [{ source: "recurring", description: "STREAMING PLUS", amount: "39.90", expectedOn: "2026-12-10", late: true }]);
+    assert.equal(projection.scheduledUpcoming.total, "39.90");
+    assert.equal(projection["committed"], "59.90");
+    assert.deepEqual(projection.usualVariableRest, { median: "0.00", min: "0.00", max: "0.00" });
+  });
+
+  it("measures the rest of the month from the day after a connection three days behind", async () => {
+    const on12th = [-1_900, -2_000, -2_100, -1_950, -2_050, -2_000];
+    const history = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"].flatMap((month, index) => [
+      row(`d11-${month}`, `${month}-11`, -1_000 - index, { description: "MERCADO BOM" }),
+      row(`d12-${month}`, `${month}-12`, on12th[index] ?? 0, { description: "MERCADO BOM" }),
+    ]);
+    const deps = statusDeps([OPENING, ...history], { conns: [{ id: "conn-1", synced: "2026-12-12T12:00:00.000Z" }] });
+    saveGroup(deps, "Mercado", { any: [{ text: "mercado" }] });
+    const group = groupNamed(await status(deps), "Mercado");
+    const projection = projectionOf(group);
+    assert.equal(projection["cutoff"], "2026-12-11");
+    assert.deepEqual(projection.usualVariableRest, { median: "20.00", min: "19.00", max: "21.00" });
+    assert.deepEqual(group["dataThrough"], [{ connectionId: "conn-1", through: "2026-12-11" }]);
+  });
+
+  it("marks the projection incomplete when a stale bank holds rows of the group in the window, and leaves them out of the rest", async () => {
+    const conns = [{ id: "conn-1", synced: YESTERDAY_SYNC }, { id: "conn-2", synced: "2026-09-01T12:00:00.000Z" }];
+    const deps = statusDeps([...EARLY_EACH_MONTH, row("stale-oct", "2026-10-25", -9_000, { description: "PADARIA DO BAIRRO", conn: "conn-2" })], { conns });
+    saveGroup(deps, "Padaria", BAKERY, 30_000);
+    const group = groupNamed(await status(deps), "Padaria");
+    const projection = projectionOf(group);
+    assert.equal(projection.available, true);
+    assert.equal(projection["incomplete"], true);
+    assert.deepEqual(projection["staleConnections"], [{ connectionId: "conn-2", lastUpdatedAt: "2026-09-01T12:00:00.000Z", reason: "no sync for 105 days (stale after 7)" }]);
+    assert.deepEqual(projection.usualVariableRest, { median: "0.00", min: "0.00", max: "0.00" });
+    assert.equal((group["staleConnections"] as readonly Record<string, unknown>[])[0]?.["connectionId"], "conn-2");
+  });
+
+  it("does not mark the projection for a stale bank whose rows of the group are all older than the window", async () => {
+    const conns = [{ id: "conn-1", synced: YESTERDAY_SYNC }, { id: "conn-2", synced: "2026-09-01T12:00:00.000Z" }];
+    const deps = statusDeps([...EARLY_EACH_MONTH, row("stale-mar", "2026-03-10", -9_000, { description: "PADARIA DO BAIRRO", conn: "conn-2" })], { conns });
+    saveGroup(deps, "Padaria", BAKERY, 30_000);
+    const group = groupNamed(await status(deps), "Padaria");
+    assert.ok(!("incomplete" in projectionOf(group)));
+    assert.ok(!("staleConnections" in projectionOf(group)));
+    assert.equal((group["staleConnections"] as readonly Record<string, unknown>[])[0]?.["connectionId"], "conn-2");
+  });
+
+  it("is unavailable with fewer than three fully covered months, and still says what is committed", async () => {
+    const deps = statusDeps([
+      row("first", "2026-10-01", -1_000, { description: "PADARIA" }),
+      row("nov", "2026-11-03", -1_000, { description: "PADARIA" }),
+      row("dec", "2026-12-03", -2_500, { description: "PADARIA" }),
+    ]);
+    saveGroup(deps, "Padaria", BAKERY);
+    const projection = projectionOf(groupNamed(await status(deps), "Padaria"));
+    assert.deepEqual(projection, {
+      available: false,
+      reason: "only 2 fully covered months before 2026-12 (needs 3)",
+      scheduledUpcoming: { total: "0.00", items: [] },
+      committed: "25.00",
+    });
+  });
+
+  it("takes the median of the usual rest, with the smallest and the largest", async () => {
+    const rests = [["2026-08", -1_000], ["2026-09", -2_000], ["2026-10", -3_100], ["2026-11", -4_000]] as const;
+    const deps = statusDeps([
+      row("opening-aug", "2026-08-01", 500_000, { description: "SALARIO", fields: { categoryId: "01000000" } }),
+      ...rests.map(([month, cents]) => row(`rest-${month}`, `${month}-20`, cents, { description: `FEIRA ${month}` })),
+    ]);
+    saveGroup(deps, "Feira", { any: [{ text: "feira" }] });
+    const projection = projectionOf(groupNamed(await status(deps), "Feira"));
+    assert.equal(projection["monthsUsed"], 4);
+    assert.deepEqual(projection.usualVariableRest, { median: "25.50", min: "10.00", max: "40.00" });
+    assert.equal(projection["committed"], "0.00");
+    assert.equal(projection["expected"], "25.50");
+    assert.equal(projection["min"], "10.00");
+    assert.equal(projection["max"], "40.00");
+  });
+});
+
+describe("the getSpendingGroupsStatus description", () => {
+  it("says how groups count, what the limit reads, and what the projection fields mean", () => {
+    for (const phrase of [
+      /purchase date, never by bill/u,
+      /`getBillSummary` for bills/u,
+      /money set aside is shown as `saved`/u,
+      /never from a pace/u,
+      /`problem` has no numbers and needs `updateSpendingGroup`/u,
+      /`committed`/u,
+      /`late: true`/u,
+      /`usualVariableRest`/u,
+      /`incomplete: true`/u,
+      /You decide whether anything is worth telling the user/u,
+    ]) {
+      assert.match(GET_SPENDING_GROUPS_STATUS_DESCRIPTION, phrase);
+    }
   });
 });

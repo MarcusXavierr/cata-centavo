@@ -3,6 +3,7 @@ import { calendarParts, daysInMonth } from "../../core/calendar.ts";
 import type { StoredSpendingGroup } from "../../core/contracts.ts";
 import type { ConnectionFreshness } from "../../core/group-coverage.ts";
 import type { ByThisDay, LargestRow, LimitCheck, VsAverage } from "../../core/spending-groups.ts";
+import type { Projection, ScheduledItem } from "../../core/spending-projection.ts";
 import type { LoadResult } from "../../core/transactions.ts";
 import { toDecimal, toPercent } from "../format.ts";
 import { savedField } from "./transactions-format.ts";
@@ -18,6 +19,7 @@ export type GroupFacts = {
   readonly vsAverage: VsAverage | null;
   readonly dataThrough: readonly { readonly connectionId: string; readonly through: string | null }[];
   readonly staleConnections: readonly ConnectionFreshness[];
+  readonly projection: Projection;
 };
 
 /** A group with its facts, or the problem that kept it from being evaluated. */
@@ -72,7 +74,49 @@ function formatGroupResult(result: GroupResult): Readonly<Record<string, unknown
     vsAverage: averageField(facts.vsAverage),
     dataThrough: facts.dataThrough,
     staleConnections: staleField(facts.staleConnections),
+    projection: projectionField(facts.projection),
   };
+}
+
+function projectionField(projection: Projection): Readonly<Record<string, unknown>> {
+  const scheduledUpcoming = scheduledField(projection.scheduled);
+  const committed = toDecimal(projection.committedCents);
+  if (!projection.available) {
+    return { available: false, reason: projection.reason, scheduledUpcoming, committed };
+  }
+  return {
+    available: true,
+    cutoff: projection.cutoff,
+    monthsUsed: projection.monthsUsed,
+    scheduledUpcoming,
+    committed,
+    usualVariableRest: { median: toDecimal(projection.rest.medianCents), min: toDecimal(projection.rest.minCents), max: toDecimal(projection.rest.maxCents) },
+    expected: toDecimal(projection.expectedCents),
+    min: toDecimal(projection.minCents),
+    max: toDecimal(projection.maxCents),
+    ...incompleteFields(projection.stale),
+  };
+}
+
+function scheduledField(items: readonly ScheduledItem[]): Readonly<Record<string, unknown>> {
+  return {
+    total: toDecimal(items.reduce((total, item) => total - item.amountCents, 0)),
+    items: items.map((item) => ({ source: item.source, description: item.description, amount: toDecimal(-item.amountCents), expectedOn: item.expectedOn, late: lateFlag(item.late) })),
+  };
+}
+
+function lateFlag(late: boolean): true | undefined {
+  if (late) {
+    return true;
+  }
+  return undefined;
+}
+
+function incompleteFields(stale: readonly ConnectionFreshness[]): Readonly<Record<string, unknown>> {
+  if (stale.length === 0) {
+    return {};
+  }
+  return { incomplete: true, staleConnections: staleField(stale) };
 }
 
 function largestField(largest: LargestRow | null): Readonly<Record<string, unknown>> | undefined {

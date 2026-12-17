@@ -2,11 +2,15 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import type { Account } from "../../core/account.ts";
+import { ACCOUNT_TYPES, type Account } from "../../core/account.ts";
 import { calendarParts, dayInMonth, previewMonths, type PreviewMonth } from "../../core/calendar.ts";
 import type { Logger, SpendingGroupStore, StoredSpendingGroup } from "../../core/contracts.ts";
 import { todayIn } from "../../core/date.ts";
-import { connectionFreshness, coveredMonths, dataFrom, type ConnectionFreshness } from "../../core/group-coverage.ts";
+import { connectionFreshness, coveredMonths, cutoffOf, dataFrom, freshConnections, type ConnectionFreshness } from "../../core/group-coverage.ts";
+import { identifyPlans } from "../../core/instalment-identity.ts";
+import type { PlanGroup } from "../../core/instalment-grouping.ts";
+import { detectRecurringPayments, type RecurringPayment } from "../../core/recurring-payments.ts";
+import { projectMonth, scheduledIds, scheduledUpcoming, variableRest, type Projection } from "../../core/spending-projection.ts";
 import { bySeverity, byThisDay, largestRow, limitStatus, spendingGroupNameKey, vsAverage } from "../../core/spending-groups.ts";
 import type { TransactionMatch } from "../../core/transaction-match.ts";
 import type { DerivedTransaction } from "../../core/transaction.ts";
@@ -25,7 +29,7 @@ Use this tool when:
 - The user asks how a group or their limits are doing, such as whether delivery is over budget this month.
 - You run a periodic check (daily, weekly) and must decide whether anything deserves a message to the user.
 
-Returns: \`month\`, \`asOf\` (today, or the month's last day for a past month), \`daysElapsed\` and \`daysInMonth\`, then one entry per group, the ones over their limit first, then approaching, ok, without a limit, and last the ones with a \`problem\`. Each group has \`spent\` and \`rows\` for the month, \`largest\` (the biggest purchase and its share of \`spent\`), \`limit\` (\`amount\`, \`usedPercent\`, \`remaining\`, \`status\`: \`ok\`, \`approaching\` from 80%, \`over\` only past the limit), \`byThisDay\` (what each earlier month whose data is complete had spent by the same day, and its total, newest first), \`vsAverage\` for a group without a limit (against the average of the previous 3 complete months), \`dataThrough\` (per connection holding the group's rows, the day before its last sync) and \`staleConnections\`. Groups count card purchases by purchase date, never by bill, so \`spent\` equals \`summarizeTransactions\` with the group and the same month; use \`getBillSummary\` for bills. Only spending counts toward the limit; money set aside is shown as \`saved\` (\`deposited\`, \`withdrawn\`, \`net\`), never as spending. \`status\` comes from what was actually spent, never from a pace: one purchase early in the month is not a trend, so never project a linear pace yourself. A group with \`problem\` has no numbers and needs \`updateSpendingGroup\`. You decide whether anything is worth telling the user.`;
+Returns: \`month\`, \`asOf\` (today, or the month's last day for a past month), \`daysElapsed\` and \`daysInMonth\`, then one entry per group, the ones over their limit first, then approaching, ok, without a limit, and last the ones with a \`problem\`. Each group has \`spent\` and \`rows\` for the month, \`largest\` (the biggest purchase and its share of \`spent\`), \`limit\` (\`amount\`, \`usedPercent\`, \`remaining\`, \`status\`: \`ok\`, \`approaching\` from 80%, \`over\` only past the limit), \`byThisDay\` (what each earlier month whose data is complete had spent by the same day, and its total, newest first), \`vsAverage\` for a group without a limit (against the average of the previous 3 complete months), \`dataThrough\` (per connection holding the group's rows, the day before its last sync) and \`staleConnections\`. Groups count card purchases by purchase date, never by bill, so \`spent\` equals \`summarizeTransactions\` with the group and the same month; use \`getBillSummary\` for bills. Only spending counts toward the limit; money set aside is shown as \`saved\` (\`deposited\`, \`withdrawn\`, \`net\`), never as spending. \`status\` comes from what was actually spent, never from a pace: one purchase early in the month is not a trend, so never project a linear pace yourself. A group with \`problem\` has no numbers and needs \`updateSpendingGroup\`. \`projection\` says where the month is likely to end. \`committed\` is what was spent plus \`scheduledUpcoming\`: instalments and recurring charges expected this month that have not posted, each \`late: true\` once its day is on or before \`cutoff\`, the day the group's fresh connections have data through. \`expected\` adds the median of what the group usually spent on everything else after that same day in its fully covered earlier months (\`usualVariableRest\`), and \`min\`/\`max\` the smallest and largest of those. With fewer than 3 fully covered months the projection has \`available: false\` and a \`reason\`, and still \`committed\`. \`incomplete: true\` with \`staleConnections\` means a stale bank holds rows of this group in the months used and is left out of the projection, so say the figure may be low. You decide whether anything is worth telling the user.`;
 
 const EARLIEST_DATE = "0001-01-01";
 
@@ -136,6 +140,10 @@ export type StatusContext = {
   /** Every cached row up to the month's end, ignoring any match. */
   readonly cacheRows: readonly DerivedTransaction[];
   readonly dataFrom: ReadonlyMap<string, string>;
+  /** Detected the way `listRecurringPayments` detects them. */
+  readonly recurrences: readonly RecurringPayment[];
+  /** Every card's instalment purchases. */
+  readonly plans: readonly PlanGroup[];
 };
 
 type ContextOptions = {
@@ -153,7 +161,9 @@ function readContext(options: ContextOptions): StatusContext {
     asOf = today;
   }
   const accounts = loaded.accounts;
-  const cacheRows = reader.query({ accountIds: accounts.map(({ id }) => id), from: EARLIEST_DATE, to: dayInMonth(month, 31) });
+  const accountIds = accounts.map(({ id }) => id);
+  const cacheRows = reader.query({ accountIds, from: EARLIEST_DATE, to: dayInMonth(month, 31) });
+  const detection = detectRecurringPayments({ rows: cacheRows.filter((row) => row.localDate <= today), dataThrough: reader.dataThrough(accountIds, today) });
   return {
     reader,
     accounts,
@@ -164,7 +174,18 @@ function readContext(options: ContextOptions): StatusContext {
     freshness: connectionFreshness(accounts, deps.clock.now(), today),
     cacheRows,
     dataFrom: dataFrom(cacheRows),
+    recurrences: detection.debits,
+    plans: plansOf(accounts, cacheRows),
   };
+}
+
+/** A counter that restarts at 1 is a fee recurring detection already owns (ADR 0009), so it is left out here to be counted once. */
+function plansOf(accounts: readonly Account[], rows: readonly DerivedTransaction[]): readonly PlanGroup[] {
+  return accounts
+    .filter((account) => account.type === ACCOUNT_TYPES.credit)
+    .flatMap((card) => identifyPlans(rows.filter((row) => row.accountId === card.id)).groups)
+    .filter(({ renewal, renewed }) => !renewal && !renewed)
+    .map(({ group }) => group);
 }
 
 /** Every group on its own (ADR-0019): one that cannot be evaluated becomes its own `problem`, and the others come out whole. */
@@ -206,6 +227,7 @@ function measure(context: StatusContext, group: StoredSpendingGroup, match: Tran
   const windowConnections = connectionsOf(members.filter((row) => row.localDate >= (months[0]?.startDate ?? today)));
   const covered = coveredMonths(history, windowConnections, freshness, context.dataFrom);
   const spentCents = current.totals.spentCents;
+  const window = { members, windowConnections, current, covered, spentCents };
   return {
     spentCents,
     rows: current.rows.length,
@@ -216,7 +238,48 @@ function measure(context: StatusContext, group: StoredSpendingGroup, match: Tran
     vsAverage: averageOf(group, spentCents, history.slice(-3).filter((month) => covered.includes(month))),
     dataThrough: windowConnections.map((connectionId) => ({ connectionId, through: freshness.get(connectionId)?.through ?? null })),
     staleConnections: connectionsOf(members).flatMap((connectionId) => staleEntry(freshness, connectionId)),
+    projection: projectionOf(context, window),
   };
+}
+
+type GroupWindow = {
+  readonly members: readonly DerivedTransaction[];
+  readonly windowConnections: readonly string[];
+  readonly current: MonthTotal;
+  readonly covered: readonly MonthTotal[];
+  readonly spentCents: number;
+};
+
+/**
+ * The projection reads only fresh connections for the cut-off, the coverage
+ * and the usual rest; `spent` and `committed` keep every posted row, because
+ * it is real money. A stale connection with rows of the group in the window
+ * marks the projection incomplete (ADR-0019).
+ */
+function projectionOf(context: StatusContext, window: GroupWindow): Projection {
+  const { freshness, asOf, month, today } = context;
+  const fresh = freshConnections(window.windowConnections, freshness);
+  const cutoff = cutoffOf(asOf, fresh.flatMap(({ through }) => through ?? []));
+  const scheduled = scheduledIds(window.members, context.recurrences);
+  const freshIds = new Set(fresh.map(({ connectionId }) => connectionId));
+  const cutoffDay = cutoffDayIn(month, cutoff);
+  const history = window.covered.map((covered) => variableRest({ month: covered.month, rows: covered.rows.filter((row) => freshIds.has(row.connectionId)) }, cutoffDay, scheduled, today));
+  return projectMonth({
+    month,
+    spentCents: window.spentCents,
+    scheduled: scheduledUpcoming({ plans: context.plans, recurrences: context.recurrences, groupIds: new Set(window.members.map(({ id }) => id)), month, cutoff, today }),
+    history,
+    cutoff,
+    stale: window.windowConnections.flatMap((connectionId) => staleEntry(freshness, connectionId)),
+  });
+}
+
+/** The cut-off as a day of the status month; 0 when it falls before the month, so the whole month is still to come. */
+function cutoffDayIn(month: string, cutoff: string): number {
+  if (cutoff < `${month}-01`) {
+    return 0;
+  }
+  return calendarParts(cutoff).day;
 }
 
 function lastDayOf(months: readonly PreviewMonth[]): string {
