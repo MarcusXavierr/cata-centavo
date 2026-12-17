@@ -21,9 +21,10 @@ export const GET_TRANSACTION_DETAILS_DESCRIPTION = `Returns full details for a b
 
 Use this tool when:
 - You need the counterparty, payment, instalment or card metadata behind a transaction.
+- You need to know which card made a purchase or which business is behind a charge.
 - An aggregate sample id or a listed row identifies the transaction to inspect.
 
-Returns: Our transaction fields with money as decimal strings. Each row carries \`subcategory\` (\`id\` plus \`label\` in Portuguese and English) when the category source gave something more specific than the group; the key is omitted when there is none. The request is capped at 20 ids, and unknown ids are reported as an error.`;
+Returns: Our transaction fields with money as decimal strings. Each row carries \`subcategory\` (\`id\` plus \`label\` in Portuguese and English) when the category source gave something more specific than the group; the key is omitted when there is none. A card purchase carries \`card.lastFour\`, the last four digits of the card used. \`merchant\` (\`businessName\`, \`cnpj\`, \`cnae\`) appears when Pluggy identifies the business, and \`descriptionRaw\` only when the bank's raw text differs from \`description\`. Each of these is omitted when there is nothing to show. The request is capped at 20 ids, and unknown ids are reported as an error.`;
 
 export function registerGetTransactionDetails(server: McpServer, deps: ToolDeps): void {
   server.registerTool(
@@ -112,6 +113,7 @@ function formatDetail(row: DerivedTransaction): unknown {
     occurredAt: row.occurredAt,
     description: row.description,
     descriptionNorm: row.descriptionNorm,
+    descriptionRaw: rawDescription(row),
     amount: toDecimal(row.amountCents),
     currency: row.currency,
     original: formatOriginal(row),
@@ -125,7 +127,32 @@ function formatDetail(row: DerivedTransaction): unknown {
     purchaseDate: row.purchaseDate,
     mcc: row.mcc,
     billId: row.billId,
+    card: formatCard(row),
+    merchant: formatMerchant(row),
   };
+}
+
+/** The bank's raw text, only when it says something `description` does not (ADR-0021). */
+function rawDescription(row: DerivedTransaction): string | null {
+  if (row.descriptionRaw === row.description) {
+    return null;
+  }
+  return row.descriptionRaw;
+}
+
+function formatCard(row: DerivedTransaction): { readonly lastFour: string } | undefined {
+  if (row.cardLastFour === null) {
+    return undefined;
+  }
+  return { lastFour: row.cardLastFour };
+}
+
+/** The null members are left for `prune()` to drop; the block itself goes only when all three are empty. */
+function formatMerchant(row: DerivedTransaction): { readonly businessName: string | null; readonly cnpj: string | null; readonly cnae: string | null } | undefined {
+  if (row.merchantBusinessName === null && row.merchantCnpj === null && row.merchantCnae === null) {
+    return undefined;
+  }
+  return { businessName: row.merchantBusinessName, cnpj: row.merchantCnpj, cnae: row.merchantCnae };
 }
 
 function formatOriginal(row: DerivedTransaction): { readonly amount: string; readonly currency: string } | undefined {
