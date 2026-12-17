@@ -420,6 +420,7 @@ describe("MCP server", () => {
     const neither = (prefix: string, localDate: string) => [
       row({ id: `${prefix}-own`, localDate, description: "TRANSFERENCIA MESMA TITULARIDADE", amountCents: -50_000, categoryId: "04000000" }),
       row({ id: `${prefix}-bill`, localDate, description: "PAGAMENTO FATURA", amountCents: -20_000, categoryId: "05100000" }),
+      tx({ id: `${prefix}-bill-in`, accountId: "acc-2", connectionId: "conn-1", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate, occurredAt: `${localDate}T15:00:00.000Z`, amountCents: 20_000, categoryId: "05100000" }),
       row({ id: `${prefix}-salary`, localDate, description: "SALARIO", amountCents: 500_000, categoryId: "01000000" }),
     ];
     const transactions = [
@@ -432,7 +433,8 @@ describe("MCP server", () => {
       row({ id: "b-late", localDate: "2025-11-20", description: "IFOOD", amountCents: -9_999, categoryId: "11000000" }),
       ...neither("b", "2025-11-12"),
     ];
-    const server = createServer({ source: fakeSource({ transactions: { "acc-1": transactions } }), version: "0.0.0", log: fakeLogger() });
+    const onAccount = (accountId: string) => transactions.filter((entry) => entry.accountId === accountId);
+    const server = createServer({ source: fakeSource({ transactions: { "acc-1": onAccount("acc-1"), "acc-2": onAccount("acc-2") } }), version: "0.0.0", log: fakeLogger() });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test-client", version: "0.0.0" });
     await server.connect(serverTransport);
@@ -462,7 +464,9 @@ describe("MCP server", () => {
       merchant: "UBER", label: "UBER", status: "gone", spentA: "30.00", spentB: "0.00", change: "-30.00",
     });
     const { cardsByNote, ...periodB } = compared.periodB;
-    assert.deepEqual(compared.periodA, { from: "2025-10-01", to: "2025-10-31", days: 31, spent: "95.00", spentPerDay: "3.06", cardsBy: "bill" });
+    assert.deepEqual(compared.periodA, { from: "2025-10-01", to: "2025-10-31", days: 31, spent: "95.00", spentPerDay: "3.06", cardsBy: "bill",
+      cards: [{ accountId: "acc-2", label: "Nubank · Account acc-2" }],
+    });
     assert.deepEqual(periodB, { from: "2025-11-01", to: "2025-11-15", days: 15, spent: "125.90", spentPerDay: "8.39", cardsBy: "date" });
     assert.match(cardsByNote, /whole calendar months/u);
     assert.equal(compared.groups.length, 3);

@@ -416,7 +416,8 @@ describe("summarizeTransactions without groupBy (AT3)", () => {
     tx({ id: "refund", localDate: "2026-06-12", amountCents: 2_000, categoryId: "11010000" }),
     tx({ id: "salary", localDate: "2026-06-05", amountCents: 500_000, categoryId: "01000000" }),
     tx({ id: "own-transfer", localDate: "2026-06-06", amountCents: -100_000, categoryId: "04000000" }),
-    tx({ id: "bill-payment", localDate: "2026-06-20", amountCents: -80_000, categoryId: "05100000" }),
+    // Card side: the label alone still excludes there; a checking debit needs its card's credit (ADR-0018).
+    tx({ id: "bill-payment", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-06-20", amountCents: -80_000, categoryId: "05100000" }),
     tx({ id: "instalment", localDate: "2026-07-15", amountCents: -9_990, categoryId: "09000000" }),
     tx({ id: "mystery", localDate: "2026-06-25", amountCents: -4_321, categoryId: null }),
   ];
@@ -478,7 +479,7 @@ describe("summarizeTransactions groupBy axes (AT4)", () => {
     tx({ id: "feb-market", localDate: "2026-02-14", amountCents: -25_000, categoryId: "11010000", descriptionNorm: "MERCADO EXTRA" }),
     tx({ id: "mar-market", localDate: "2026-03-03", amountCents: -15_000, categoryId: "11010000", descriptionNorm: "MERCADO EXTRA" }),
     tx({ id: "mar-self", localDate: "2026-03-04", amountCents: -50_000, categoryId: "04000000", accountId: "acc-2", descriptionNorm: "TED MESMA TITULARIDADE" }),
-    tx({ id: "mar-bill", localDate: "2026-03-20", amountCents: -40_000, categoryId: "05100000", descriptionNorm: "PAGAMENTO FATURA" }),
+    tx({ id: "mar-bill", accountType: "CREDIT", accountSubtype: "CREDIT_CARD", localDate: "2026-03-20", amountCents: -40_000, categoryId: "05100000", descriptionNorm: "PAGAMENTO FATURA" }),
     tx({ id: "apr-uber", localDate: "2026-04-08", amountCents: -3_000, categoryId: "08000000", accountId: "acc-2", descriptionNorm: "UBER" }),
     tx({ id: "may-acme", localDate: "2026-05-02", amountCents: -20_000, document: ACME, counterpartyName: "ACME NOVA", descriptionNorm: "PIX ACME" }),
     tx({ id: "jun-acme", localDate: "2026-06-11", amountCents: 5_000, document: ACME, counterpartyName: null, descriptionNorm: "PIX ACME" }),
@@ -865,7 +866,8 @@ describe("the subcategory lower bound at the request level", () => {
     const result = await handleSummarizeTransactions(deps, { ...RANGE, groupBy: "subcategory" });
     const payload = JSON.parse(textOf(result));
 
-    assert.equal(deps.filters.length, 1, "grouping alone needs no coverage query");
+    // The bill-payment candidate read reaches days before the range (ADR-0018); only the request's own reads count here.
+    assert.equal(deps.filters.filter((filter) => filter.from === RANGE.startDate).length, 1, "grouping alone needs no coverage query");
     assert.deepEqual(payload.withoutSubcategory, []);
     assert.deepEqual(payload.groups.map((group: { subcategory: string; label: string }) => [group.subcategory, group.label]), [["19010000", "Táxi e transporte privado urbano"]]);
   });

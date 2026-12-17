@@ -34,6 +34,7 @@ const ROWS: readonly Transaction[] = [
   onCard("m-3", "2026-10-02", -1_500, { ...MERCADO, categoryId: "11020000", card: "card-2" }),
   onCard("d-oct", "2026-10-15", -2_500, { categoryId: "11020000", descriptionNorm: "ZE DELIVERY" }),
   { ...spend("bill-pay", "2026-11-15", -50_000, "checking"), categoryId: "05100000", descriptionNorm: "PAGAMENTO FATURA" },
+  { ...spend("bill-pay-in", "2026-11-15", 50_000, { card: "card-1", billId: "nov" }), categoryId: "05100000", descriptionNorm: "PAGAMENTO RECEBIDO" },
   onCard("d-nov", "2026-11-20", -3_500, { ...DELIVERY, billId: "nov" }),
   onCard("d-dec03", "2026-12-03", -5_000, { ...IFOOD, billId: "nov" }),
   onCard("old", "2026-05-20", -9_900, DELIVERY),

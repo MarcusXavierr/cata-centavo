@@ -37,6 +37,7 @@ const ROWS: readonly Transaction[] = [
   card("mercado-2", "2026-05-15", { categoryId: "11020000", descriptionNorm: "IFOOD MERCADO RJ", amountCents: -2_000 }),
   card("restaurant", "2026-05-16", { categoryId: "11010000", descriptionNorm: "RESTAURANTE BOM", amountCents: -5_000 }),
   bank("card-bill", "2026-05-20", { categoryId: "05100000", descriptionNorm: "PAGAMENTO FATURA", amountCents: -50_000 }),
+  card("card-bill-in", "2026-05-20", { categoryId: "05100000", descriptionNorm: "PAGAMENTO RECEBIDO", amountCents: 50_000 }),
   card("delivery-apr", "2026-04-10", { categoryId: "11020000", descriptionNorm: "RAPPI", amountCents: -3_500 }),
 ];
 

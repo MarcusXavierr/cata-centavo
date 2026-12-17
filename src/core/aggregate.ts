@@ -1,7 +1,7 @@
 import { isManualCategory } from "./category-source.ts";
 import { capGroups, GROUP_CAP, type GroupState, type TransactionGroup } from "./group-cap.ts";
 import { isInvestment, isSavingsPot } from "./money-kept.ts";
-import { isSelfTransfer } from "./self-transfer.ts";
+import { isExcludedTransfer } from "./self-transfer.ts";
 import type { DerivedTransaction } from "./transaction.ts";
 
 export { capGroups, GROUP_CAP } from "./group-cap.ts";
@@ -22,9 +22,10 @@ export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
 /**
  * A row as the spending totals read it. A card row counted by bill carries the
  * month of the bill it landed on, and the month axis groups it there rather
- * than under its own date (ADR-0010).
+ * than under its own date (ADR-0010). `billPayment` marks one side of a bill
+ * payment of a connected card, stamped by the read (ADR-0018).
  */
-export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string };
+export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string; readonly billPayment?: true };
 
 /** Money put into investments or savings pots, and money taken back out, both as magnitudes (ADR-0013). */
 export type Saved = { readonly depositedCents: number; readonly withdrawnCents: number };
@@ -67,23 +68,26 @@ const AXES: Readonly<Record<GroupBy, Axis>> = {
 
 export type Classification = "upcoming" | "saved" | "excluded" | "spent" | "received" | "zero";
 
-type Rule = { readonly applies: (row: DerivedTransaction) => boolean; readonly outcome: Classification };
+type Rule = { readonly applies: (row: CountedTransaction) => boolean; readonly outcome: Classification };
 
 /**
  * First match wins, after the date check and before the sign. The order is the
  * decision (ADR-0013): a savings pot is saved even when it is also an own
  * transfer, unless the user corrected its category, and an own transfer is
- * excluded before its category could make it an investment.
+ * excluded before its category could make it an investment. One side of a
+ * bill payment of a connected card is excluded unless the user corrected that
+ * row, and the correction moves only that row (ADR-0018).
  */
 const RULES: readonly Rule[] = [
   { applies: (row) => isSavingsPot(row) && !isManualCategory(row), outcome: "saved" },
+  { applies: (row) => row.billPayment === true && !isManualCategory(row), outcome: "excluded" },
   // Stryker disable next-line StringLiteral: "excluded" and "zero" are both "neither spent nor received"; any other label behaves the same.
-  { applies: isSelfTransfer, outcome: "excluded" },
+  { applies: isExcludedTransfer, outcome: "excluded" },
   { applies: isInvestment, outcome: "saved" },
 ];
 
 /** The one place that decides whether a row is spending, income, saved, or neither (ADR-0002). */
-function classify(row: DerivedTransaction, today: string): Classification {
+function classify(row: CountedTransaction, today: string): Classification {
   if (row.localDate > today) {
     return "upcoming";
   }

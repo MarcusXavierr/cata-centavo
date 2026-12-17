@@ -35,6 +35,7 @@ const TRANSACTIONS: readonly Transaction[] = [
   card("restaurant", "11010000", -6_000),
   card("bakery", "11000000", -1_200),
   bank("card-bill", "05100000", -50_000),
+  card("card-bill-in", "05100000", 50_000),
 ];
 
 type Payload = Record<string, unknown> & {
@@ -77,9 +78,9 @@ describe("subcategories end to end", () => {
     try {
       const totals = await call("summarizeTransactions");
       assert.deepEqual(slim(totals.groups, "category"), [
-        { key: "05000000", label: "Transferências", spent: "0.00" },
         { key: "11000000", label: "Alimentos e bebidas", spent: "117.00" },
         { key: "19000000", label: "Transporte", spent: "115.00" },
+        { key: "05000000", label: "Transferências", spent: "0.00" },
       ]);
       assert.equal(totals.spent, "232.00");
     } finally {
@@ -128,13 +129,13 @@ describe("subcategories end to end", () => {
       const bySub = await call("summarizeTransactions", { groupBy: "subcategory" });
       assert.equal(bySub["groupBy"], "subcategory");
       assert.deepEqual(slim(bySub.groups, "subcategory"), [
-        { key: "05100000", label: "Pagamento de cartão de crédito", spent: "0.00" },
         { key: "19000000", label: "Transporte (sem subcategoria)", spent: "80.00" },
         { key: "11010000", label: "Restaurantes, bares e lanchonetes", spent: "60.00" },
         { key: "11020000", label: "Delivery de alimentos", spent: "45.00" },
         { key: "19010000", label: "Táxi e transporte privado urbano", spent: "30.00" },
         { key: "11000000", label: "Alimentos e bebidas (sem subcategoria)", spent: "12.00" },
         { key: "19020000", label: "Transporte público", spent: "5.00" },
+        { key: "05100000", label: "Pagamento de cartão de crédito", spent: "0.00" },
       ]);
       const summed = bySub.groups.reduce((sum, group) => sum + Number(group["spent"]), 0);
       assert.equal(summed.toFixed(2), bySub.spent);

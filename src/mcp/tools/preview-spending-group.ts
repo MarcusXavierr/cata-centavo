@@ -14,7 +14,7 @@ import type { Source } from "../source.ts";
 import { MATCH_DESCRIPTION, matchInput } from "./match-input.ts";
 import { formatPreview, type PreviewMonthTotal } from "./preview-spending-group-format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
-import { CARDS_BY, cardsByInput, loadCycles, readSpendingPeriod } from "./spending-period.ts";
+import { CARDS_BY, cardsByInput, loadCycles, readSpendingPeriod, withBillPayments } from "./spending-period.ts";
 import { messageOf, spendingGuards } from "./transaction-guards.ts";
 import { toTransactionFilter, validationMessage } from "./transaction-input.ts";
 
@@ -133,10 +133,15 @@ async function readMonths(options: ReadMonthsOptions): Promise<readonly PreviewM
   });
 }
 
-/** Rule hits and near misses, by purchase date over the whole window. */
+/**
+ * Rule hits and near misses, by purchase date over the whole window. The rows
+ * get the same bill-payment stamp the monthly totals do, so a payment the
+ * months leave out is not spending here either (ADR-0018).
+ */
 function readDiagnostics(prepared: Extract<Prepared, { ok: true }>, accounts: readonly Account[], months: readonly PreviewMonth[], today: string): MatchDiagnostics {
   const match = normalizeMatch(prepared.input.match);
   const window = { startDate: months[0]?.startDate ?? today, endDate: months.at(-1)?.endDate ?? today };
   const flagged = prepared.reader.flagMatch(toTransactionFilter(window, accounts), match);
-  return previewDiagnostics({ flagged, layout: conditionLayout(match), today });
+  const rows = withBillPayments({ reader: prepared.reader, accounts, rows: flagged.map(({ row }) => row), today });
+  return previewDiagnostics({ flagged: flagged.map((entry, index) => ({ ...entry, row: rows[index] ?? entry.row })), layout: conditionLayout(match), today });
 }
