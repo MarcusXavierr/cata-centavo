@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import type { Clock, Logger } from "../core/contracts.ts";
+import { SERVER_INSTRUCTIONS } from "./instructions.ts";
 import type { ToolDeps } from "./tools/result.ts";
 import type { Source } from "./source.ts";
 import { registerGetAccounts, registerGetBalanceByAccount } from "./tools/accounts.ts";
@@ -16,6 +17,13 @@ import { registerListInstalmentPlans } from "./tools/instalment-plans.ts";
 import { registerListRecurringPayments } from "./tools/recurring-payments.ts";
 import { registerListSources } from "./tools/sources.ts";
 import { registerPreviewSpendingGroup } from "./tools/preview-spending-group.ts";
+import {
+  registerDeleteSpendingGroup,
+  registerListSpendingGroups,
+  registerSaveSpendingGroup,
+  registerUpdateSpendingGroup,
+} from "./tools/spending-groups.ts";
+import { registerGetSpendingGroupsStatus } from "./tools/spending-groups-status.ts";
 import { registerGetTransactionDetails } from "./tools/transaction-details.ts";
 import { registerSummarizeTransactions, registerListTransactions } from "./tools/transactions.ts";
 import { registerGetInvestments } from "./tools/investments.ts";
@@ -29,7 +37,7 @@ export function createServer(options: {
   readonly version: string;
   readonly log: Logger;
 }): McpServer {
-  const server = new McpServer({ name: "cata-centavo", version: options.version });
+  const server = new McpServer({ name: "cata-centavo", version: options.version }, { instructions: SERVER_INSTRUCTIONS });
   const deps = toolDeps(options);
 
   for (const register of REGISTRARS) {
@@ -62,12 +70,17 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerListRecurringPayments,
   registerListSources,
   registerPreviewSpendingGroup,
+  registerSaveSpendingGroup,
+  registerUpdateSpendingGroup,
+  registerDeleteSpendingGroup,
+  registerListSpendingGroups,
+  registerGetSpendingGroupsStatus,
 ];
 
 function toolDeps(options: { readonly source: Source; readonly log: Logger }): ToolDeps {
   const clock: Clock = { now: () => new Date() };
   if (!options.source.ok) {
-    return { source: options.source, log: options.log, reader: null, writer: null, closingDays: null, clock };
+    return { source: options.source, log: options.log, reader: null, writer: null, closingDays: null, spendingGroups: null, clock };
   }
   return {
     source: options.source,
@@ -75,6 +88,7 @@ function toolDeps(options: { readonly source: Source; readonly log: Logger }): T
     reader: options.source.reader,
     writer: options.source.writer,
     closingDays: options.source.closingDays ?? null,
+    spendingGroups: options.source.spendingGroups ?? null,
     clock,
   };
 }

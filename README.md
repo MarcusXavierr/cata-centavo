@@ -129,6 +129,18 @@ Below the 22 groups, Pluggy often sends something finer, such as "Delivery de al
 
 One side effect on what counts as spending: a credit card bill payment you recategorize counts as spending again, and anything you correct to "Pagamento de cartão de crédito" is left out, the same as a bill payment Pluggy recognized. A card bill payment is recognized by matching it to the connected card: the debit in your checking account and the credit on the card, same amount, at most three days apart, both stay out of the totals whatever the bank calls them. A payment to a card you haven't connected keeps counting, because it is the only record of that spending.
 
+## Spending groups
+
+A spending group is a `match` you keep: delivery, the car, Uber and 99. It has a name, a line saying what it is for, and, if you want one, a monthly limit. Groups live in `data.db` next to your category corrections, so rebuilding the cache never loses them.
+
+The usual way to make one is to ask for a total, let the agent build the `match`, check it with `previewSpendingGroup`, and save it with `saveSpendingGroup`. From then on `group: "Delivery"` gives the same rows and totals in `summarizeTransactions`, `listTransactions` and `compareSpending` that the saved match does.
+
+Groups count card purchases by purchase date, not by bill: a delivery on 3 December is December's even if it lands on November's bill. Passing `group` switches `summarizeTransactions` and `compareSpending` to that by default, so their total for the month is the one `getSpendingGroupsStatus` reports. Pass `cardsBy: "bill"` to count by bill anyway.
+
+`getSpendingGroupsStatus` is the call for limits and daily checks. The limit's status comes only from what was actually spent: `approaching` from 80%, `over` only past it. The projection is a separate figure: what was spent, plus instalments and recurring charges still due this month, plus what the group usually spends on everything else after the same day in earlier months (the median, with the smallest and largest). It never extrapolates a pace, because one purchase on the 5th is not a rate. It needs three earlier months whose data is complete, and says so when it has fewer.
+
+A bank that has gone stale is never estimated. The projection is built from the banks that are up to date, and when a stale one holds rows of the group in the last seven months it is marked `incomplete`, naming that bank. A saved match that today's rules refuse, or that names an account you disconnected, shows up with a `problem` instead of numbers, and the other groups are unaffected.
+
 ## What it cannot see
 
 - Pluggy leaves somewhere between a fifth and a half of the rows each month without a subcategory, and categories learned from your own CNPJs stay at the group level. A total for one subcategory is therefore a floor, not the full figure.
@@ -159,6 +171,14 @@ One side effect on what counts as spending: a credit card bill payment you recat
 - `summarizeTransactions`, `compareSpending` and `listTransactions` also take `match`, for totals one filter cannot express: rules OR-ed together, the conditions inside a rule AND-ed (category, CPF/CNPJ, CNPJ root, text, regex, account, payment method, MCC, amount range), and rules that exclude. Delivery, say, is the delivery subcategory plus iFood and Rappi, minus iFood Mercado.
 - `previewSpendingGroup`: what a `match` catches in each of the last six months and the current one, which rule caught what, and the rows it left out or nearly caught. Its months equal `summarizeTransactions` for the same month, but it counts card purchases by purchase date unless told otherwise.
 - `getTransactionDetails`: full details for a bounded set of transaction ids.
+
+**Spending groups**
+- `saveSpendingGroup`: keeps a `match` under a name, with what it is for and an optional monthly limit. A new group whose rows are mostly another group's is not created unless you insist.
+- `updateSpendingGroup`: renames a group or changes its purpose, match or limit, and shows what each of the last seven months spent before and after a new match.
+- `deleteSpendingGroup`: drops a group. No transaction is touched.
+- `listSpendingGroups`: every saved group with its match and limit, without reading any transaction.
+- `getSpendingGroupsStatus`: where every group stands this month (or a past one): spent against the limit, earlier months by the same day, and a projection for the month's end.
+- `summarizeTransactions`, `listTransactions` and `compareSpending` take `group` with a group's name, in place of `match`.
 - `listRecurringPayments`: subscriptions, fixed bills and regular income found in the cached transactions, with each one's cadence, typical amount, the old price when it went up, and the date the next charge is due.
 
 **Credit cards**

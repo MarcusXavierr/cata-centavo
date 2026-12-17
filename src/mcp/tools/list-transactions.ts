@@ -10,6 +10,7 @@ import { toDecimal } from "../format.ts";
 import { countGapsField, subcategoryField } from "./category-format.ts";
 import { readSubcategoryGaps } from "./subcategory-gaps.ts";
 import { MATCH_DESCRIPTION } from "./match-input.ts";
+import { resolveGroupFilter } from "./spending-group-reads.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { matchAccountRefusal } from "./transaction-guards.ts";
 import { listTransactionsInput, toTransactionFilter, validationMessage, type ListTransactionsInput } from "./transaction-input.ts";
@@ -23,7 +24,7 @@ Use this tool when:
 - You need the rows for one merchant or person, by passing \`search\` with part of the description (accents and case do not matter) or a CPF/CNPJ, punctuated or not.
 - You need to find what has no category yet, by passing \`categories: ["none"]\`.
 
-Returns: Up to 100 transactions ordered newest first, with a cursor when more rows remain. Each row carries its category and \`categorySrc\`, which says where that category came from: \`override\` and \`counterparty\` are the user's own corrections, \`pluggy\` came from the bank data, \`identity\` means the counterparty is the user's own CPF, so it is a transfer between their own accounts, and \`learned\` and \`mcc\` are inferred. Rows also carry \`subcategory\` (\`id\` plus \`label\` in Portuguese and English) when the category source gave something more specific than the group; the key is omitted when there is none. \`categories\` accepts any category id: a group such as \`19000000\` (Transportation) matches everything under it, and a subcategory such as \`19010000\` (Taxi and ride-hailing) matches only that. When \`categories\` names a subcategory, \`withoutSubcategory\` counts the rows of its parent group that have no subcategory in the range, the same on every page. The cursor belongs to the exact filters used for the request, \`search\` and \`match\` included. If a connection is unavailable, available rows are returned with an explicit notice. A bank that \`listSources\` reports as stale is missing its recent rows; say so when it affects the period.
+Returns: Up to 100 transactions ordered newest first, with a cursor when more rows remain. Each row carries its category and \`categorySrc\`, which says where that category came from: \`override\` and \`counterparty\` are the user's own corrections, \`pluggy\` came from the bank data, \`identity\` means the counterparty is the user's own CPF, so it is a transfer between their own accounts, and \`learned\` and \`mcc\` are inferred. Rows also carry \`subcategory\` (\`id\` plus \`label\` in Portuguese and English) when the category source gave something more specific than the group; the key is omitted when there is none. \`categories\` accepts any category id: a group such as \`19000000\` (Transportation) matches everything under it, and a subcategory such as \`19010000\` (Taxi and ride-hailing) matches only that. When \`categories\` names a subcategory, \`withoutSubcategory\` counts the rows of its parent group that have no subcategory in the range, the same on every page. The cursor belongs to the exact filters used for the request, \`search\` and \`match\` included. If a connection is unavailable, available rows are returned with an explicit notice. A bank that \`listSources\` reports as stale is missing its recent rows; say so when it affects the period. \`group\` takes the name of a saved spending group and lists the rows its saved \`match\` catches. It cannot be combined with \`match\`.
 
 ${MATCH_DESCRIPTION}`;
 
@@ -41,6 +42,10 @@ export async function handleListTransactions(deps: ToolDeps, input: unknown): Pr
   if (!parsed.success) {
     return finishToolError(deps.log, startedAt, validationMessage(parsed.error), { outcome: "invalid-input" });
   }
+  const grouped = resolveGroupFilter(deps.spendingGroups, parsed.data);
+  if (!grouped.ok) {
+    return finishToolError(deps.log, startedAt, grouped.message, { outcome: "invalid-input" });
+  }
   const log = deps.log.child({ tool: "listTransactions" });
   log.info({}, "listTransactions started");
   if (!deps.source.ok) {
@@ -49,7 +54,7 @@ export async function handleListTransactions(deps: ToolDeps, input: unknown): Pr
   if (deps.reader === null) {
     return finishToolError(log, startedAt, "Transaction reader is unavailable.", { outcome: "reader-unavailable" });
   }
-  return executeListTransactions({ deps, input: parsed.data, startedAt, log, reader: deps.reader });
+  return executeListTransactions({ deps, input: grouped.input, startedAt, log, reader: deps.reader });
 }
 
 type ExecuteListOptions = {

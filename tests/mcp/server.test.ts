@@ -29,6 +29,30 @@ import {
 import { createServer } from "../../src/mcp/server.ts";
 
 describe("MCP server", () => {
+  for (const [name, source] of [
+    ["a working configuration", fakeSource()],
+    ["a broken configuration", { ok: false as const, problems: ["PLUGGY_CLIENT_SECRET is missing or empty."] }],
+  ] as const) {
+    it(`sends instructions at initialize with ${name}, short enough to read every session`, async () => {
+      const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "0.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        const instructions = client.getInstructions();
+        assert.equal(typeof instructions, "string");
+        assert.match(instructions ?? "", /getSpendingGroupsStatus/u);
+        assert.match(instructions ?? "", /`saved`/u);
+        assert.match(instructions ?? "", /previewSpendingGroup/u);
+        assert.doesNotMatch(instructions ?? "", new RegExp(["get", "Transactions\\b"].join(""), "u"));
+        assert.ok((instructions ?? "").split(/\s+/u).length <= 250, String((instructions ?? "").split(/\s+/u).length));
+      } finally {
+        await client.close();
+      }
+    });
+  }
+
   it("lists every tool even when the configuration is broken", async () => {
     const server = createServer({
       source: { ok: false, problems: ["PLUGGY_CLIENT_SECRET is missing or empty."] },
@@ -65,6 +89,11 @@ describe("MCP server", () => {
       "listRecurringPayments",
       "listSources",
       "previewSpendingGroup",
+      "saveSpendingGroup",
+      "updateSpendingGroup",
+      "deleteSpendingGroup",
+      "listSpendingGroups",
+      "getSpendingGroupsStatus",
     ]);
     for (const name of ["summarizeTransactions", "listTransactions"]) {
       const properties = result.tools.find((tool) => tool.name === name)?.inputSchema.properties as Record<string, { type?: string }> | undefined;

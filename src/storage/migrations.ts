@@ -161,7 +161,16 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
   },
 ];
 
-/** Never dropped: overrides, rules and closing days live here (§10). */
+/**
+ * Never dropped: overrides, rules, closing days and spending groups live here
+ * (§10). `match_json` is the normalized match (ADR-0015). A grammar change
+ * that would refuse a stored match ships with a DATA migration that rewrites
+ * it (ADR-0019).
+ *
+ * Uniqueness is an inline column constraint, never a separate `CREATE UNIQUE
+ * INDEX`: an in-memory cache replays these statements with `CREATE TABLE `
+ * rewritten to `CREATE TABLE userdata.`, and an index would land on `main`.
+ */
 export const DATA_MIGRATIONS: readonly Migration[] = [
   {
     to: 1,
@@ -207,6 +216,21 @@ export const DATA_MIGRATIONS: readonly Migration[] = [
         connection_id TEXT PRIMARY KEY,
         document TEXT NOT NULL,
         harvested_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    to: 4,
+    up: `
+      CREATE TABLE spending_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE,
+        purpose TEXT NOT NULL,
+        match_json TEXT NOT NULL,
+        monthly_limit_cents INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `,
   },

@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import type { CategoryWriter, Clock, ClosingDayStore, Logger } from "../../core/contracts.ts";
+import type { CategoryWriter, Clock, ClosingDayStore, Logger, SpendingGroupStore } from "../../core/contracts.ts";
 
 import type { TransactionReader } from "../../core/transactions.ts";
 import { prune } from "../format.ts";
@@ -12,6 +12,7 @@ export type ToolDeps = {
   readonly reader: TransactionReader | null;
   readonly writer: CategoryWriter | null;
   readonly closingDays?: ClosingDayStore | null;
+  readonly spendingGroups?: SpendingGroupStore | null;
   readonly clock: Clock;
 };
 

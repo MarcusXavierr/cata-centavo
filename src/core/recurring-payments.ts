@@ -24,7 +24,7 @@ export type RecurringPayment = {
   /** `null` for an inactive recurrence. */
   readonly nextExpectedDate: string | null;
   readonly occurrences: number;
-  /** Newest first, capped at {@link MAX_TRANSACTION_IDS}. */
+  /** Newest first, every occurrence; the tool response caps it at {@link MAX_TRANSACTION_IDS}. */
   readonly transactionIds: readonly string[];
   readonly accountIds: readonly string[];
   readonly category: CategoryId | null;
@@ -42,6 +42,7 @@ export type RecurringDetectionInput = {
   readonly dataThrough: ReadonlyMap<string, string>;
 };
 
+/** How many occurrence ids a recurrence carries in a tool response. */
 export const MAX_TRANSACTION_IDS = 24;
 
 /**
@@ -117,7 +118,7 @@ function present(chain: Chain<DerivedTransaction>, dataThrough: ReadonlyMap<stri
     lastDate: last.localDate,
     nextExpectedDate,
     occurrences: rows.length,
-    transactionIds: rows.map(({ id }) => id).reverse().slice(0, MAX_TRANSACTION_IDS),
+    transactionIds: rows.map(({ id }) => id).reverse(),
     accountIds: [...new Set(rows.map(({ accountId }) => accountId))].sort(),
     category: last.category,
   };

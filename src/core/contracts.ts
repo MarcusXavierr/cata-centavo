@@ -221,3 +221,30 @@ export type ClosingDayStore = {
   set(accountId: string, day: number): void;
   delete(accountId: string): number;
 };
+
+/** A saved spending group as `data.db` holds it; `matchJson` is revalidated on every read (ADR-0019). */
+export type StoredSpendingGroup = {
+  readonly id: string;
+  readonly name: string;
+  readonly purpose: string;
+  readonly matchJson: string;
+  readonly monthlyLimitCents: number | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
+/** What a save or an update writes; `nameKey` is the folded name two groups may not share. */
+export type SpendingGroupFields = Pick<StoredSpendingGroup, "name" | "purpose" | "matchJson" | "monthlyLimitCents"> & {
+  readonly nameKey: string;
+};
+
+/** Local spending-group reads and writes. `list` is ordered by folded name. */
+export type SpendingGroupStore = {
+  list(): readonly StoredSpendingGroup[];
+  byId(id: string): StoredSpendingGroup | null;
+  byNameKey(nameKey: string): StoredSpendingGroup | null;
+  insert(fields: SpendingGroupFields): StoredSpendingGroup;
+  /** Writes every field; `null` when no group has `id`. */
+  update(id: string, fields: SpendingGroupFields): StoredSpendingGroup | null;
+  delete(id: string): number;
+};

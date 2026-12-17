@@ -22,3 +22,4 @@ One decision per file. An accepted record is never edited; a change of mind gets
 | [0016](0016-preview-spending-group-mirrors-summarize.md) | Preview a `match` over six full months plus the current one, counted by purchase date by default, through the same read and formatter as `summarizeTransactions` (refines 0006 and 0010) | accepted |
 | [0017](0017-let-a-deep-module-grow-to-500-lines.md) | Let a deep module grow to 500 lines before the file-size sensor warns | accepted |
 | [0018](0018-recognise-card-bill-payments-by-matching-the-connected-card.md) | Recognise a card bill payment by matching the checking debit to the connected card's credit (refines 0002 and 0011) | accepted |
+| [0019](0019-spending-groups-saved-matches-revalidated-and-projected.md) | Save spending groups as normalized matches in data.db, revalidate them on every read, and project the month from scheduled items plus the usual variable rest (refines 0015 and 0016) | accepted |

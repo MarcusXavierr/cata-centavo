@@ -4,7 +4,7 @@ import type { Account } from "../../core/account.ts";
 import { isCategoryFilterValue } from "../../core/taxonomy.ts";
 import type { TransactionFilter } from "../../core/contracts.ts";
 import { parseSearch } from "../../core/transaction-search.ts";
-import { normalizeMatch } from "../../core/transaction-match.ts";
+import { normalizeMatch, type RawTransactionMatch } from "../../core/transaction-match.ts";
 import { matchInput } from "./match-input.ts";
 
 const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be YYYY-MM-DD");
@@ -25,12 +25,16 @@ export const transactionFilterFields = z.object({
   accountSubtype: z.string().min(1).optional(),
   search: searchInput.optional(),
   match: matchInput.optional(),
+  group: z.string().min(1).optional(),
 });
 
 /** One date range on its own, checked the same way as the top-level one, so an error names the period it came from. */
 export const periodInput = z.object({ startDate: dateInput, endDate: dateInput }).superRefine(validateRange);
 
-export type TransactionFilterInput = z.infer<typeof transactionFilterFields>;
+/** The parsed filters; `match` also takes a saved group's match, already normalized and read-only. */
+export type TransactionFilterInput = Omit<z.infer<typeof transactionFilterFields>, "match"> & {
+  readonly match?: RawTransactionMatch | undefined;
+};
 
 export const listTransactionsInput = transactionFilterFields.extend({
   limit: z.number().int().min(1).max(100),
