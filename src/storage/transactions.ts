@@ -18,7 +18,8 @@ const TRANSACTION_COLUMNS = [
   "original_currency", "description", "description_norm", "category_id", "document",
   "counterparty_name", "payment_method", "mcc", "bill_id", "instalment_number",
   "bill_forecast_date", "instalment_total", "purchase_date", "top_category_id",
-  "operation_type",
+  "operation_type", "description_raw", "card_last_four", "merchant_business_name",
+  "merchant_cnpj", "merchant_cnae",
 ] as const;
 
 const TRANSACTION_INSERT = `
@@ -48,7 +49,12 @@ const TRANSACTION_INSERT = `
     instalment_total = excluded.instalment_total,
     purchase_date = excluded.purchase_date,
     top_category_id = excluded.top_category_id,
-    operation_type = excluded.operation_type
+    operation_type = excluded.operation_type,
+    description_raw = excluded.description_raw,
+    card_last_four = excluded.card_last_four,
+    merchant_business_name = excluded.merchant_business_name,
+    merchant_cnpj = excluded.merchant_cnpj,
+    merchant_cnae = excluded.merchant_cnae
 `;
 
 const systemClock: Clock = { now: () => new Date() };

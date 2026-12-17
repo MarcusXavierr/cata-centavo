@@ -2,6 +2,7 @@
   "results": [
     {
       "id": "t-bank-1",
+      "merchant": null,
       "accountId": "acc-bank",
       "date": "2026-06-15T03:00:00.000Z",
       "description": "PIX ENVIADO MARIA SILVA",
@@ -35,11 +36,20 @@
         "payeeMCC": 5814,
         "installmentNumber": 3,
         "totalInstallments": 12,
-        "purchaseDate": "2026-04-20"
+        "purchaseDate": "2026-04-20",
+        "cardNumber": "0042"
+      },
+      "merchant": {
+        "name": "EXEMPLO",
+        "businessName": "EXEMPLO COMERCIO LTDA",
+        "cnpj": "12.345.678/0001-95",
+        "cnae": "4711302",
+        "category": "Supermercados"
       }
     },
     {
       "id": "t-card-foreign",
+      "merchant": null,
       "accountId": "acc-card",
       "date": "2026-06-21T03:00:00.000Z",
       "description": "STEAM PURCHASE",
@@ -54,6 +64,7 @@
     },
     {
       "id": "t-card-late",
+      "merchant": null,
       "accountId": "acc-card",
       "date": "2026-07-01T01:00:00.000Z",
       "description": "PADARIA NOTURNA",
@@ -68,6 +79,7 @@
     },
     {
       "id": "t-card-subcent",
+      "merchant": null,
       "accountId": "acc-card",
       "date": "2026-06-22T03:00:00.000Z",
       "description": "IOF",
@@ -82,6 +94,7 @@
     },
     {
       "id": "t-card-fc-cycle",
+      "merchant": null,
       "accountId": "acc-card",
       "date": "2026-06-23T03:00:00.000Z",
       "description": "FORECAST CYCLE",
@@ -92,6 +105,7 @@
     },
     {
       "id": "t-card-fc-sentinel",
+      "merchant": null,
       "accountId": "acc-card",
       "date": "2026-06-24T03:00:00.000Z",
       "description": "FORECAST SENTINEL",
@@ -102,6 +116,7 @@
     },
     {
       "id": "t-card-fc-absent",
+      "merchant": null,
       "accountId": "acc-card",
       "date": "2026-06-25T03:00:00.000Z",
       "description": "FORECAST ABSENT",

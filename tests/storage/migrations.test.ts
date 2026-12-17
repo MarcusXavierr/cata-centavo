@@ -64,7 +64,7 @@ describe("the category tree seed", () => {
     const path = join(dir, "cache.db");
     try {
       const previous = CACHE_MIGRATIONS.slice(0, -1);
-      assert.deepEqual([previous.at(-1)?.to, CACHE_MIGRATIONS.at(-1)?.to], [5, 6]);
+      assert.deepEqual([previous.at(-1)?.to, CACHE_MIGRATIONS.at(-1)?.to], [6, 7]);
       openDatabase({ path, migrations: previous, policy: "rebuild" }).close();
       const db = openDatabase({ path, migrations: CACHE_MIGRATIONS, policy: "rebuild" });
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM category_rollup").get()?.["n"], TAXONOMY.length);
@@ -149,7 +149,40 @@ describe("the cache keeps Pluggy's operation code", () => {
 
       const db = openDatabase({ path: path("cache.db"), migrations: CACHE_MIGRATIONS, policy: "rebuild" });
 
-      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 6);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 7);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get()?.["n"], 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transaction_sync").get()?.["n"], 0);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the cache keeps a transaction's identity", () => {
+  const IDENTITY_COLUMNS = ["description_raw", "card_last_four", "merchant_business_name", "merchant_cnpj", "merchant_cnae"];
+
+  it("gives a fresh cache the five columns", () => {
+    const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+    const columns = db.prepare("PRAGMA table_info(transactions)").all().map((row) => String(row["name"]));
+    for (const column of IDENTITY_COLUMNS) {
+      assert.ok(columns.includes(column), column);
+    }
+    db.close();
+  });
+
+  it("rebuilds a cache stamped at 6: no rows and no sync stamps, so the next load fetches the identity", () => {
+    const { dir, path } = scratch();
+    try {
+      stampAt(path("cache.db"), CACHE_MIGRATIONS, 6, `
+        INSERT INTO transactions (id, account_id, connection_id, account_type, occurred_at, local_date, amount_cents, currency, description, description_norm, operation_type)
+          VALUES ('t-1', 'acc-card', 'conn-1', 'CREDIT', '2026-06-01T12:00:00.000Z', '2026-06-01', -5000, 'BRL', 'VINDI *EXEMPLO', 'VINDI EXEMPLO', NULL);
+        INSERT INTO transaction_sync (account_id, connection_id, last_updated_at) VALUES ('acc-card', 'conn-1', '2026-06-01T12:00:00.000Z');
+      `);
+
+      const db = openDatabase({ path: path("cache.db"), migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 7);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get()?.["n"], 0);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transaction_sync").get()?.["n"], 0);
       db.close();
@@ -171,7 +204,7 @@ describe("credits changed meaning (payer, not receiver)", () => {
 
       const db = openDatabase({ path: path("cache.db"), migrations: CACHE_MIGRATIONS, policy: "rebuild" });
 
-      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 6);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 7);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get()?.["n"], 0);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transaction_sync").get()?.["n"], 0);
       db.close();

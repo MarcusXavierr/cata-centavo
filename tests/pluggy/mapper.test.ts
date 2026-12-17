@@ -465,6 +465,11 @@ describe("toTransaction", () => {
         instalmentNumber: null,
         categoryId: "05020000",
         operationType: "PIX",
+        descriptionRaw: null,
+        cardLastFour: null,
+        merchantBusinessName: null,
+        merchantCnpj: null,
+        merchantCnae: null,
       },
     },
     {
@@ -479,13 +484,18 @@ describe("toTransaction", () => {
         instalmentNumber: 3,
         instalmentTotal: 12,
         purchaseDate: "2026-04-20",
+        descriptionRaw: "PAG*DEIVYN LANCHES LTDA 03/12",
+        cardLastFour: "0042",
+        merchantBusinessName: "EXEMPLO COMERCIO LTDA",
+        merchantCnpj: "12345678000195",
+        merchantCnae: "4711302",
       },
     },
     {
       name: "an omitted nested key reads as null, not undefined",
       id: "t-card-foreign",
       account: CARD_ACCOUNT,
-      expected: { instalmentNumber: null, instalmentTotal: null, purchaseDate: null, operationType: null },
+      expected: { instalmentNumber: null, instalmentTotal: null, purchaseDate: null, operationType: null, cardLastFour: null, merchantCnpj: null },
     },
   ];
 
@@ -520,6 +530,41 @@ describe("toTransaction", () => {
   it("reads an explicit null operation code as null", () => {
     assert.equal(toTransaction({ ...wireRow("t-bank-1"), operationType: null }, BANK_ACCOUNT).operationType, null);
   });
+
+  type Identity = Pick<Transaction, "cardLastFour" | "descriptionRaw" | "merchantBusinessName" | "merchantCnpj" | "merchantCnae">;
+  const NO_IDENTITY: Identity = { cardLastFour: null, descriptionRaw: null, merchantBusinessName: null, merchantCnpj: null, merchantCnae: null };
+  const IDENTITY_CASES: readonly { readonly name: string; readonly wire: Partial<WireTransaction>; readonly expected: Partial<Identity> }[] = [
+    { name: "four digits stay as they are", wire: { creditCardMetadata: { cardNumber: "0042" } }, expected: { cardLastFour: "0042" } },
+    { name: "a masked number keeps only its last four digits", wire: { creditCardMetadata: { cardNumber: "5502 09** **** 1234" } }, expected: { cardLastFour: "1234" } },
+    { name: "a full number keeps only its last four digits", wire: { creditCardMetadata: { cardNumber: "123456789012" } }, expected: { cardLastFour: "9012" } },
+    { name: "a blank card number is absent", wire: { creditCardMetadata: { cardNumber: "" } }, expected: { cardLastFour: null } },
+    { name: "a card row without a card number has none", wire: { creditCardMetadata: { billId: "bill-1" } }, expected: { cardLastFour: null } },
+    { name: "a row without card metadata has no card", wire: { creditCardMetadata: null }, expected: { cardLastFour: null } },
+    { name: "a null merchant leaves the three merchant fields null", wire: { merchant: null }, expected: {} },
+    { name: "an absent merchant leaves the three merchant fields null", wire: { merchant: undefined }, expected: {} },
+    { name: "blank merchant members are absent", wire: { merchant: { businessName: "", cnpj: "", cnae: "  " } }, expected: {} },
+    { name: "a merchant CNPJ keeps digits only", wire: { merchant: { cnpj: "12.345.678/0001-95" } }, expected: { merchantCnpj: "12345678000195" } },
+    { name: "a merchant name is kept verbatim", wire: { merchant: { businessName: " Exemplo Ltda ", cnae: "4711302" } }, expected: { merchantBusinessName: " Exemplo Ltda ", merchantCnae: "4711302" } },
+    { name: "a null raw description is absent", wire: { descriptionRaw: null }, expected: {} },
+    { name: "a blank raw description is absent", wire: { descriptionRaw: "" }, expected: {} },
+    { name: "a raw description equal to the description is still kept", wire: { description: "PAG*EXEMPLO 03/12", descriptionRaw: "PAG*EXEMPLO 03/12" }, expected: { descriptionRaw: "PAG*EXEMPLO 03/12" } },
+  ];
+
+  for (const { name, wire, expected } of IDENTITY_CASES) {
+    it(`keeps only the last four of the card, a digits-only CNPJ, and blanks as absence: ${name}`, () => {
+      const base: WireTransaction = { ...wireRow("t-card-foreign"), descriptionRaw: null, merchant: null, creditCardMetadata: null };
+      const transaction = toTransaction({ ...base, ...wire }, CARD_ACCOUNT);
+      const identity: Identity = {
+        cardLastFour: transaction.cardLastFour,
+        descriptionRaw: transaction.descriptionRaw,
+        merchantBusinessName: transaction.merchantBusinessName,
+        merchantCnpj: transaction.merchantCnpj,
+        merchantCnae: transaction.merchantCnae,
+      };
+
+      assert.deepEqual(identity, { ...NO_IDENTITY, ...expected });
+    });
+  }
 
   it("refuses an account type that cannot reach this endpoint", () => {
     const investment: Account = { ...BANK_ACCOUNT, type: "INVESTMENT" };

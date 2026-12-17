@@ -59,6 +59,23 @@ export type Transaction = {
    * rules, never shown as is.
    */
   readonly operationType: string | null;
+  /**
+   * The institution's raw text, verbatim. Shown only when it differs from
+   * `description`; it was identical on every row measured in 2026-12.
+   */
+  readonly descriptionRaw: string | null;
+  /**
+   * The last four digits of the card that made a card purchase. Personal data:
+   * returned to its owner, never logged.
+   */
+  readonly cardLastFour: string | null;
+  /**
+   * From Pluggy's enrichment block, absent on every row measured in 2026-12
+   * (ADR-0021). The CNPJ is digits only, like `document`; the CNAE is verbatim.
+   */
+  readonly merchantBusinessName: string | null;
+  readonly merchantCnpj: string | null;
+  readonly merchantCnae: string | null;
 };
 
 /** A cached transaction plus the category the derivation resolved for it. */
