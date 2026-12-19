@@ -56,6 +56,7 @@ function recordingStore(rows: readonly ReturnType<typeof tx>[] = []): StoreFixtu
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: (accountIds) => new Map(accountIds.map((accountId) => [connectionFor(accountId), "2026-06-30"])),
+    cardsSeen: () => [],
     rememberOwner: () => undefined,
   };
   return { store, filters };
@@ -114,6 +115,7 @@ function depsWith(options: DependencyOptions = {}): ToolDeps & { readonly filter
     byIds: (ids) => fixture.store.byIds(ids),
     cardRows: (accountId) => fixture.store.cardRows(accountId),
     dataThrough: (accountIds, today) => fixture.store.dataThrough(accountIds, today),
+    cardsSeen: () => [],
   };
   const clock = options.clock ?? { now: () => new Date("2026-07-01T12:00:00.000Z") };
   return { source, reader, writer: source.writer, clock, log: fakeLogger(), filters: fixture.filters };

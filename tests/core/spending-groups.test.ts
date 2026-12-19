@@ -8,25 +8,10 @@ import {
   limitStatus,
   overlapWith,
   percentTenths,
-  spendingGroupNameKey,
   vsAverage,
   type SeverityKey,
 } from "../../src/core/spending-groups.ts";
 import { derived } from "../fakes/transaction-builder.ts";
-
-describe("spendingGroupNameKey", () => {
-  const cases: readonly (readonly [string, string])[] = [
-    ["Délivery  Já", "delivery ja"],
-    ["  UBER e 99 ", "uber e 99"],
-    ["Carro", "carro"],
-    ["délivery ", "delivery"],
-  ];
-  for (const [name, key] of cases) {
-    it(`folds ${JSON.stringify(name)} to ${JSON.stringify(key)}`, () => {
-      assert.equal(spendingGroupNameKey(name), key);
-    });
-  }
-});
 
 describe("overlapWith", () => {
   const spent = new Map([["a", 1_000], ["b", 2_000], ["c", 3_000], ["d", 4_000], ["e", 500]]);

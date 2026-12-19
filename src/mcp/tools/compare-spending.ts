@@ -12,7 +12,7 @@ import type { Source } from "../source.ts";
 import { serializeComparison } from "./compare-spending-format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { cardsByInput, loadCycles, readSpendingPeriod, type SpendingPeriod } from "./spending-period.ts";
-import { messageOf, spendingGuards } from "./transaction-guards.ts";
+import { knownCardsOf, messageOf, spendingGuards } from "./transaction-guards.ts";
 import { MATCH_DESCRIPTION, MATCH_USE_WHEN } from "./match-input.ts";
 import { resolveGroupFilter } from "./spending-group-reads.ts";
 import { periodInput, transactionFilterFields, validationMessage } from "./transaction-input.ts";
@@ -78,7 +78,7 @@ function prepare(deps: ToolDeps, rawInput: unknown, startedAt: number): Prepared
   if (!parsed.success) {
     return { ok: false, result: finishToolError(deps.log, startedAt, validationMessage(parsed.error), { tool: TOOL, outcome: "invalid-input" }) };
   }
-  const grouped = resolveGroupFilter(deps.spendingGroups, parsed.data);
+  const grouped = resolveGroupFilter(deps.spendingGroups, knownCardsOf(deps.namedCards), parsed.data);
   if (!grouped.ok) {
     return { ok: false, result: finishToolError(deps.log, startedAt, grouped.message, { tool: TOOL, outcome: "invalid-input" }) };
   }
@@ -96,7 +96,7 @@ function prepare(deps: ToolDeps, rawInput: unknown, startedAt: number): Prepared
 async function execute(deps: ToolDeps, prepared: Extract<Prepared, { ok: true }>, startedAt: number): Promise<CallToolResult> {
   const { input, source, reader, log } = prepared;
   const loaded = await reader.load(source.connections);
-  const guards = spendingGuards(log, startedAt, loaded, input.match);
+  const guards = spendingGuards(log, startedAt, loaded, { match: input.match, cards: knownCardsOf(deps.namedCards) });
   if (!guards.ok) {
     return guards.result;
   }

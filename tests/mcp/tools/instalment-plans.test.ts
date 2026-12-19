@@ -68,6 +68,7 @@ function readerFixture(
         return rowsByAccount[accountId] ?? [];
       },
       dataThrough: () => dataThrough,
+      cardsSeen: () => [],
     },
   };
 }

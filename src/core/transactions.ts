@@ -1,6 +1,6 @@
 import { collectAccounts, type UnavailableConnection } from "./accounts.ts";
 import type { Account } from "./account.ts";
-import type { Bank, BankFailure, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore } from "./contracts.ts";
+import type { Bank, BankFailure, CardSeen, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore } from "./contracts.ts";
 import type { TransactionMatch } from "./transaction-match.ts";
 import { ownerLookup, type OwnerOf } from "./owner.ts";
 import type { DerivedTransaction } from "./transaction.ts";
@@ -28,6 +28,8 @@ export type TransactionReader = {
   flagMatch(filter: TransactionFilter, match: TransactionMatch): readonly FlaggedTransaction[];
   cardRows(accountId: string): readonly DerivedTransaction[];
   dataThrough(accountIds: readonly string[], today: string): ReadonlyMap<string, string>;
+  /** The card numbers the cache holds for `accountIds`; see `TransactionStore.cardsSeen`. */
+  cardsSeen(accountIds: readonly string[]): readonly CardSeen[];
 };
 
 export function createTransactionReader(options: TransactionReaderOptions): TransactionReader {
@@ -45,6 +47,7 @@ export function createTransactionReader(options: TransactionReaderOptions): Tran
     flagMatch: (filter, match) => options.store.flagMatch(filter, match),
     cardRows: (accountId) => options.store.cardRows(accountId),
     dataThrough: (accountIds, today) => options.store.dataThrough(accountIds, today),
+    cardsSeen: (accountIds) => options.store.cardsSeen(accountIds),
   };
 }
 

@@ -12,7 +12,7 @@ import { cardsByInput, loadCycles, readSpendingPeriod, type SpendingPeriod } fro
 import { MATCH_DESCRIPTION, MATCH_USE_WHEN } from "./match-input.ts";
 import { resolveGroupFilter } from "./spending-group-reads.ts";
 import { transactionFilterFields, validateRange, validationMessage } from "./transaction-input.ts";
-import { messageOf, spendingGuards } from "./transaction-guards.ts";
+import { knownCardsOf, messageOf, spendingGuards } from "./transaction-guards.ts";
 import { formatResponse } from "./transactions-format.ts";
 
 export { handleListTransactions, registerListTransactions, LIST_TRANSACTIONS_DESCRIPTION } from "./list-transactions.ts";
@@ -55,7 +55,7 @@ export async function handleSummarizeTransactions(deps: ToolDeps, input: unknown
     return finishToolError(deps.log, startedAt, validationMessage(parsed.error), { outcome: "invalid-input" });
   }
 
-  const grouped = resolveGroupFilter(deps.spendingGroups, parsed.data);
+  const grouped = resolveGroupFilter(deps.spendingGroups, knownCardsOf(deps.namedCards), parsed.data);
   if (!grouped.ok) {
     return finishToolError(deps.log, startedAt, grouped.message, { outcome: "invalid-input" });
   }
@@ -88,7 +88,7 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
 
   try {
     const loaded = await reader.load(deps.source.connections);
-    const guards = spendingGuards(log, startedAt, loaded, input.match);
+    const guards = spendingGuards(log, startedAt, loaded, { match: input.match, cards: knownCardsOf(deps.namedCards) });
     if (!guards.ok) {
       return guards.result;
     }

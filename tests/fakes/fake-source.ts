@@ -4,6 +4,7 @@ import type { Source } from "../../src/mcp/source.ts";
 import { createTransactionReader } from "../../src/core/transactions.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
+import { createNamedCardStore } from "../../src/storage/named-cards.ts";
 import { createSpendingGroupStore } from "../../src/storage/spending-groups.ts";
 import { createTransactionStore } from "../../src/storage/transactions.ts";
 import { toFailure } from "../../src/pluggy/errors.ts";
@@ -111,6 +112,7 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     reader,
     writer: dummyWriter,
     spendingGroups: createSpendingGroupStore(db),
+    namedCards: createNamedCardStore(db),
     db,
   };
 }

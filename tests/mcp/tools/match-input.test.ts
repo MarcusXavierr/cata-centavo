@@ -24,7 +24,7 @@ describe("matchInput", () => {
     const rule = {
       category: "none", document: "12.345.678/0001-90", cnpjRoot: "12.345.678", text: "uber", regex: "^uber",
       accountId: "acc-1", accountType: "CREDIT", paymentMethod: "pix", mcc: "0742", amount: { minAmountCents: -5_000, maxAmountCents: -1_000 },
-      cardLastFour: "1-111",
+      cardLastFour: "1-111", card: "Cartão da Ana", cardId: "card_0123456789ab",
     };
     assert.deepEqual(matchInput.parse({ any: [rule] }), { any: [rule] });
   });
@@ -55,6 +55,8 @@ describe("matchInput", () => {
     { name: "an unknown key in an amount", input: { any: [{ amount: { min: 1 } }] }, expected: 'any.0.amount Unrecognized key: "min"' },
     { name: "a five-digit card number", input: { any: [{ cardLastFour: "12345" }] }, expected: 'any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number' },
     { name: "a card number with a letter", input: { any: [{ cardLastFour: "12a4" }] }, expected: 'any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number' },
+    { name: "a blank card name", input: { any: [{ card: "  " }] }, expected: "any.0.card must be the name of a card saved with saveCard" },
+    { name: "a malformed card id", input: { any: [{ cardId: "card_XYZ" }] }, expected: "any.0.cardId must be a card id like card_0123456789ab, as listCards shows it" },
     { name: "an empty rule", input: { any: [{}] }, expected: "any.0 must have at least one condition" },
     { name: "an empty exclude rule", input: { any: [{ text: "x" }], exclude: [{}] }, expected: "exclude.0 must have at least one condition" },
     { name: "an unknown condition", input: { any: [{ regexp: "x" }] }, expected: 'any.0 Unrecognized key: "regexp"' },

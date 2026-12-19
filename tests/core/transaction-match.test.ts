@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 
 import {
   amountProblem,
+  cardIdProblem,
   cardLastFourProblem,
+  cardNameProblem,
   cnpjRootProblem,
   conditionLayout,
   CONDITION_KINDS,
@@ -37,6 +39,8 @@ describe("normalizeMatch", () => {
     { name: "keeps a card's last four", rule: { cardLastFour: "1111" }, expected: { cardLastFour: "1111" } },
     { name: "strips punctuation and spaces from a card's last four", rule: { cardLastFour: " 1-111" }, expected: { cardLastFour: "1111" } },
     { name: "keeps none for rows without a card number", rule: { cardLastFour: "none" }, expected: { cardLastFour: "none" } },
+    { name: "folds a card name like a saved name", rule: { card: "  Cartão da  ANA " }, expected: { card: "cartao da ana" } },
+    { name: "keeps a card id as given", rule: { cardId: "card_0123456789ab" }, expected: { cardId: "card_0123456789ab" } },
   ];
 
   for (const { name, rule, expected } of CASES) {
@@ -83,6 +87,8 @@ describe("condition validators", () => {
     { name: "a card's last four", problem: cardLastFourProblem("1111") },
     { name: "a card's last four with punctuation", problem: cardLastFourProblem(" 1-111") },
     { name: "none for rows without a card number", problem: cardLastFourProblem("none") },
+    { name: "a card name", problem: cardNameProblem("Cartão da Ana") },
+    { name: "a card id", problem: cardIdProblem("card_0123456789ab") },
   ];
 
   for (const { name, problem } of CASES) {
@@ -113,6 +119,12 @@ describe("condition validators", () => {
       problem: cardLastFourProblem(value),
       expected: 'must be the last 4 digits of a card, or "none" for rows without a card number',
     })),
+    { name: "a blank card name", problem: cardNameProblem("   "), expected: "must be the name of a card saved with saveCard" },
+    ...["card_0123456789a", "card_0123456789AB", "grp_0123456789ab", "card_0123456789abc", ""].map((value) => ({
+      name: `${JSON.stringify(value)} as a card id`,
+      problem: cardIdProblem(value),
+      expected: "must be a card id like card_0123456789ab, as listCards shows it",
+    })),
   ];
 
   for (const { name, problem, expected } of REFUSALS) {
@@ -141,10 +153,10 @@ describe("conditionLayout", () => {
   it("orders every kind the same way, whatever order the rule was written in", () => {
     const everything: MatchRule = {
       amount: { minAmountCents: -1 }, mcc: "1", paymentMethod: "PIX", accountType: "BANK", accountId: "a",
-      regex: "x", text: "X", cnpjRoot: "12345678", document: "12345678909", category: "none", cardLastFour: "1111",
+      regex: "x", text: "X", cnpjRoot: "12345678", document: "12345678909", category: "none", cardLastFour: "1111", card: "ana", cardId: "card_0123456789ab",
     };
     assert.deepEqual(conditionLayout({ any: [everything] }).map((slot) => slot.kind), [...CONDITION_KINDS]);
-    assert.deepEqual(CONDITION_KINDS, ["category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount", "cardLastFour"]);
+    assert.deepEqual(CONDITION_KINDS, ["category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount", "cardLastFour", "card", "cardId"]);
   });
 
   it("keeps every kind a stored match could already use at its old place, so saved groups and preview flags don't move", () => {

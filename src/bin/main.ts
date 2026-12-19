@@ -15,6 +15,7 @@ import { createPluggyClient } from "../pluggy/client.ts";
 import { toFailure } from "../pluggy/errors.ts";
 import { createCategoryWriter } from "../storage/categories.ts";
 import { createClosingDayStore } from "../storage/closing-days.ts";
+import { createNamedCardStore } from "../storage/named-cards.ts";
 import { createSpendingGroupStore } from "../storage/spending-groups.ts";
 import { createTransactionStore } from "../storage/transactions.ts";
 import { readLocalState } from "../storage/diagnostics.ts";
@@ -98,6 +99,7 @@ type LocalServices = {
   readonly writer: ReturnType<typeof createCategoryWriter>;
   readonly closingDays: ReturnType<typeof createClosingDayStore>;
   readonly spendingGroups: ReturnType<typeof createSpendingGroupStore>;
+  readonly namedCards: ReturnType<typeof createNamedCardStore>;
 };
 
 /** Builds the source the server runs against, or the problems that block it, from a loaded config. */
@@ -130,6 +132,7 @@ function toSource(
     writer: services.writer,
     closingDays: services.closingDays,
     spendingGroups: services.spendingGroups,
+    namedCards: services.namedCards,
   };
 }
 
@@ -257,8 +260,9 @@ function createReadySource(
   const writer = createCategoryWriter(databases.db, systemClock);
   const closingDays = createClosingDayStore(databases.db, systemClock);
   const spendingGroups = createSpendingGroupStore(databases.db, systemClock);
+  const namedCards = createNamedCardStore(databases.db, systemClock);
 
-  return toSource(result, log, { reader, writer, closingDays, spendingGroups });
+  return toSource(result, log, { reader, writer, closingDays, spendingGroups, namedCards });
 }
 
 

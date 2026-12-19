@@ -1,6 +1,7 @@
 import type { AccountType } from "./account.ts";
 import { isDocument } from "./counterparty.ts";
 import { normalizeDescription } from "./description.ts";
+import { nameKey } from "./name-key.ts";
 import type { TaxonomyId } from "./taxonomy-tree.ts";
 
 /**
@@ -34,13 +35,17 @@ export type ConditionValues = {
   readonly amount: AmountRange;
   /** A card's last 4 digits, or `"none"` for rows without a card number (ADR-0023). */
   readonly cardLastFour: string;
+  /** The folded name of a card the user saved, resolved to its numbers when the query runs (ADR-0023). */
+  readonly card: string;
+  /** The id of a card the user saved, resolved like `card`. */
+  readonly cardId: string;
 };
 
 export type MatchRule = { readonly [Kind in ConditionKind]?: ConditionValues[Kind] };
 
 /** The condition kinds in their canonical order, the one the SQL flag columns and `evaluateFlags` share. */
 export const CONDITION_KINDS = [
-  "category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount", "cardLastFour",
+  "category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount", "cardLastFour", "card", "cardId",
 ] as const;
 
 export type ConditionKind = (typeof CONDITION_KINDS)[number];
@@ -60,6 +65,7 @@ const PUNCTUATION = /[.\-/\s]/gu;
 const DIGITS = /^\d+$/u;
 const MCC = /^\d{1,4}$/u;
 const CARD_LAST_FOUR = /^\d{4}$/u;
+const CARD_ID = /^card_[0-9a-f]{12}$/u;
 
 /** The `cardLastFour` value that selects rows without a card number, like `category: "none"`. */
 export const NO_CARD = "none";
@@ -74,12 +80,14 @@ const NORMALIZERS: ReadonlyMap<ConditionKind, (value: string) => string> = new M
   ["paymentMethod", (value: string) => value.toUpperCase()],
   ["mcc", (value: string) => value.replace(/^0+(?=\d)/u, "")],
   ["cardLastFour", cardLastFourOf],
+  ["card", nameKey],
 ]);
 
 /**
  * The canonical form of a match: documents as digits, payment methods in
  * uppercase, MCCs without leading zeros (the cache stores `"742"`), text as
- * `normalizeDescription` writes it. Absent conditions and an empty exclude
+ * `normalizeDescription` writes it, card names folded like saved names, card
+ * numbers as digits. Absent conditions and an empty exclude
  * list are dropped, so two spellings of one match compare equal.
  */
 export function normalizeMatch(raw: RawTransactionMatch): TransactionMatch {
@@ -164,6 +172,21 @@ export function cardLastFourProblem(value: string): string | null {
     return null;
   }
   return 'must be the last 4 digits of a card, or "none" for rows without a card number';
+}
+
+/** A name that folds to nothing could never be a saved card's. */
+export function cardNameProblem(value: string): string | null {
+  if (nameKey(value) !== "") {
+    return null;
+  }
+  return "must be the name of a card saved with saveCard";
+}
+
+export function cardIdProblem(value: string): string | null {
+  if (CARD_ID.test(value)) {
+    return null;
+  }
+  return "must be a card id like card_0123456789ab, as listCards shows it";
 }
 
 export function amountProblem(range: AmountRange): string | null {

@@ -180,6 +180,7 @@ function readerFixture(options: ReaderFixtureOptions = {}): {
         }
         return new Map([[connectionId, through]]);
       },
+      cardsSeen: () => [],
     },
   };
 }

@@ -6,6 +6,7 @@ import type { Transaction } from "../../src/core/transaction.ts";
 import { conditionLayout, evaluateFlags, normalizeMatch, type RawTransactionMatch } from "../../src/core/transaction-match.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
+import { createNamedCardStore } from "../../src/storage/named-cards.ts";
 import { createTransactionStore } from "../../src/storage/transactions.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
 import { tx } from "../fakes/transaction-builder.ts";
@@ -129,6 +130,50 @@ describe("match: exclusions keep rows whose column is empty", () => {
   it("keeps uncategorized rows when a category is excluded", () => {
     const rows = store.query(matching({ any: [{ accountId: "acc-bank" }], exclude: [{ category: "05000000" }] }));
     assert.deepEqual(sortedIds(rows), ["b-acai", "b-late", "b-uber", "b-uncat"]);
+  });
+});
+
+describe("match: card and cardId resolve the named card when the query runs", () => {
+  function withNamedCard() {
+    const { db, store } = storeWithRows();
+    const cards = createNamedCardStore(db);
+    const saved = cards.insert({ name: "Cartão da Ana", nameKey: "cartao da ana", type: "adicional", members: [{ accountId: "acc-card", lastFour: "2222" }] });
+    return { store, cards, saved };
+  }
+
+  it("catches exactly the rows of the card's numbers, whether named or by id", () => {
+    const { store, saved } = withNamedCard();
+    assert.deepEqual(sortedIds(store.query(matching({ any: [{ card: "Cartão da Ana" }] }))), ["c-vet"]);
+    assert.deepEqual(sortedIds(store.query(matching({ any: [{ cardId: saved.id }] }))), ["c-vet"]);
+  });
+
+  it("picks up a number added to the card, with the same match", () => {
+    const { store, cards, saved } = withNamedCard();
+    const match = matching({ any: [{ card: "cartao da ana" }] });
+    cards.update(saved.id, { name: "Cartão da Ana", nameKey: "cartao da ana", type: "adicional", members: [{ accountId: "acc-card", lastFour: "2222" }, { accountId: "acc-card", lastFour: "1111" }] });
+    assert.deepEqual(sortedIds(store.query(match)), ["c-99pop", "c-ifood", "c-vet"]);
+    assert.deepEqual(sortedIds(store.query(matching({ any: [{ cardId: saved.id }] }))), ["c-99pop", "c-ifood", "c-vet"]);
+  });
+
+  it("catches nothing for a name or an id no card has", () => {
+    const { store } = withNamedCard();
+    assert.deepEqual(sortedIds(store.query(matching({ any: [{ card: "bia" }] }))), []);
+    assert.deepEqual(sortedIds(store.query(matching({ any: [{ cardId: "card_ffffffffffff" }] }))), []);
+  });
+
+  it("keeps rows with no card number when a named card is excluded", () => {
+    const { store, saved } = withNamedCard();
+    const rows = store.query(matching({ any: [{ regex: "ifood|petshop" }], exclude: [{ card: "cartao da ana" }, { cardId: saved.id }] }));
+    assert.deepEqual(sortedIds(rows), ["b-ifood-pix", "c-ifood", "c-mercado"]);
+  });
+
+  it("flags the card conditions the same way the filter reads them", () => {
+    const { store, saved } = withNamedCard();
+    const match = normalizeMatch({ any: [{ accountType: "CREDIT", card: "cartao da ana" }, { cardId: saved.id, mcc: "742" }] });
+    const bySql = store.query({ ...WIDE, match }).map((row) => row.id);
+    const byJs = store.flagMatch(WIDE, match).filter(({ flags }) => evaluateFlags(conditionLayout(match), flags).matched).map(({ row }) => row.id);
+    assert.deepEqual(byJs, bySql);
+    assert.deepEqual(bySql, ["c-vet"]);
   });
 });
 

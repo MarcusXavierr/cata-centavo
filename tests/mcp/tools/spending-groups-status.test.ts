@@ -7,7 +7,7 @@ import type { Account } from "../../../src/core/account.ts";
 import { addDays, addMonths } from "../../../src/core/calendar.ts";
 import { daysBetween } from "../../../src/core/date.ts";
 import type { SpendingGroupStore } from "../../../src/core/contracts.ts";
-import { spendingGroupNameKey } from "../../../src/core/spending-groups.ts";
+import { nameKey } from "../../../src/core/name-key.ts";
 import type { Transaction } from "../../../src/core/transaction.ts";
 import type { ToolDeps } from "../../../src/mcp/tools/result.ts";
 import { GET_SPENDING_GROUPS_STATUS_DESCRIPTION, handleGetSpendingGroupsStatus } from "../../../src/mcp/tools/spending-groups-status.ts";
@@ -79,12 +79,12 @@ function statusDeps(rows: readonly Transaction[], options: DepsOptions = {}): St
 }
 
 function saveGroup(deps: StatusDeps, name: string, match: unknown, monthlyLimitCents: number | null = null): string {
-  return deps.spendingGroups.insert({ name, nameKey: spendingGroupNameKey(name), purpose: `Tracking ${name}`, matchJson: JSON.stringify(match), monthlyLimitCents }).id;
+  return deps.spendingGroups.insert({ name, nameKey: nameKey(name), purpose: `Tracking ${name}`, matchJson: JSON.stringify(match), monthlyLimitCents }).id;
 }
 
 function insertRaw(deps: StatusDeps, id: string, name: string, matchJson: string): void {
   deps.source.db.prepare(`INSERT INTO userdata.spending_groups (id, name, name_key, purpose, match_json, monthly_limit_cents, created_at, updated_at)
-    VALUES (?, ?, ?, 'p', ?, 3000, 'then', 'then')`).run(id, name, spendingGroupNameKey(name), matchJson);
+    VALUES (?, ?, ?, 'p', ?, 3000, 'then', 'then')`).run(id, name, nameKey(name), matchJson);
 }
 
 function textOf(result: CallToolResult): string {
@@ -262,6 +262,15 @@ describe("getSpendingGroupsStatus: each group on its own", () => {
     assert.match(String(regex["problem"]), /^match\.any\.0\.regex /u);
     assert.ok(!("spent" in regex) && !("limit" in regex));
     assert.deepEqual(groupNamed(payload, "Sumida"), { id: "grp_gone", name: "Sumida", purpose: "p", problem: "match.any.0.accountId is not one of the connected accounts" });
+  });
+
+  it("reports a group whose saved card name or id no saved card has as a problem", async () => {
+    const deps = statusDeps(EARLY_EACH_MONTH);
+    insertRaw(deps, "grp_name", "Por nome", '{"any":[{"card":"cartao da ana"}]}');
+    insertRaw(deps, "grp_id", "Por id", '{"any":[{"cardId":"card_0123456789ab"}]}');
+    const payload = await status(deps);
+    assert.deepEqual(groupNamed(payload, "Por nome"), { id: "grp_name", name: "Por nome", purpose: "p", problem: "match.any.0.card is not a named card; listCards shows them" });
+    assert.deepEqual(groupNamed(payload, "Por id"), { id: "grp_id", name: "Por id", purpose: "p", problem: "match.any.0.cardId is not a named card; listCards shows them" });
   });
 
   it("turns a query that throws into that group's problem", async () => {

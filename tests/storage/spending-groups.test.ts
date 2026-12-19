@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import type { SpendingGroupFields } from "../../src/core/contracts.ts";
-import { spendingGroupNameKey } from "../../src/core/spending-groups.ts";
+import { nameKey } from "../../src/core/name-key.ts";
 import { openDatabase, openDatabases } from "../../src/storage/db.ts";
 import { CACHE_MIGRATIONS } from "../../src/storage/migrations.ts";
 import { createSpendingGroupStore } from "../../src/storage/spending-groups.ts";
@@ -13,7 +13,7 @@ import { fixedClock } from "../fakes/fixed-clock.ts";
 
 const DELIVERY: SpendingGroupFields = {
   name: "Délivery",
-  nameKey: spendingGroupNameKey("Délivery"),
+  nameKey: nameKey("Délivery"),
   purpose: "Food brought home",
   matchJson: JSON.stringify({ any: [{ category: "11020000" }] }),
   monthlyLimitCents: 30_000,
@@ -50,7 +50,7 @@ describe("spending group store", () => {
         createdAt: "2026-12-15T12:00:00.000Z",
         updatedAt: "2026-12-15T12:00:00.000Z",
       });
-      assert.deepEqual(store.byNameKey(spendingGroupNameKey("DELIVERY ")), saved);
+      assert.deepEqual(store.byNameKey(nameKey("DELIVERY ")), saved);
 
       clock.advance(60_000);
       const renamed = store.update(saved.id, { ...DELIVERY, name: "Delivery", nameKey: "delivery", monthlyLimitCents: null });
@@ -75,8 +75,8 @@ describe("spending group store", () => {
     const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
     try {
       const store = createSpendingGroupStore(db);
-      store.insert({ ...DELIVERY, name: "Uber e 99", nameKey: spendingGroupNameKey("Uber e 99") });
-      store.insert({ ...DELIVERY, name: "Carro", nameKey: spendingGroupNameKey("Carro") });
+      store.insert({ ...DELIVERY, name: "Uber e 99", nameKey: nameKey("Uber e 99") });
+      store.insert({ ...DELIVERY, name: "Carro", nameKey: nameKey("Carro") });
       store.insert(DELIVERY);
       assert.deepEqual(store.list().map(({ name }) => name), ["Carro", "Délivery", "Uber e 99"]);
       assert.match(store.list()[0]?.id ?? "", /^grp_[0-9a-f]{12}$/u);

@@ -7,6 +7,7 @@ import type { Source } from "./source.ts";
 import { registerGetAccounts, registerGetBalanceByAccount } from "./tools/accounts.ts";
 import { registerGetBalance } from "./tools/balance.ts";
 import { registerGetBills, registerGetBillSummary } from "./tools/bills.ts";
+import { registerDeleteCard, registerListCards, registerSaveCard, registerUpdateCard } from "./tools/cards.ts";
 import { registerCompareSpending } from "./tools/compare-spending.ts";
 import {
   registerDeleteClosingDay,
@@ -75,12 +76,16 @@ const REGISTRARS: readonly ((server: McpServer, deps: ToolDeps) => void)[] = [
   registerDeleteSpendingGroup,
   registerListSpendingGroups,
   registerGetSpendingGroupsStatus,
+  registerSaveCard,
+  registerUpdateCard,
+  registerDeleteCard,
+  registerListCards,
 ];
 
 function toolDeps(options: { readonly source: Source; readonly log: Logger }): ToolDeps {
   const clock: Clock = { now: () => new Date() };
   if (!options.source.ok) {
-    return { source: options.source, log: options.log, reader: null, writer: null, closingDays: null, spendingGroups: null, clock };
+    return { source: options.source, log: options.log, reader: null, writer: null, closingDays: null, spendingGroups: null, namedCards: null, clock };
   }
   return {
     source: options.source,
@@ -89,6 +94,7 @@ function toolDeps(options: { readonly source: Source; readonly log: Logger }): T
     writer: options.source.writer,
     closingDays: options.source.closingDays ?? null,
     spendingGroups: options.source.spendingGroups ?? null,
+    namedCards: options.source.namedCards ?? null,
     clock,
   };
 }

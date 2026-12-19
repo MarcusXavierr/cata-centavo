@@ -157,3 +157,160 @@ describe("filtering spending by card", () => {
     });
   }
 });
+
+type Cards = {
+  readonly namedCards: readonly Record<string, unknown>[];
+  readonly cards: readonly Record<string, unknown>[];
+};
+
+const ANA_CARD = { name: "Cartão da Ana", type: "adicional", cards: [{ accountId: "card-a", lastFour: "2222" }, { accountId: "card-a", lastFour: "3333" }] };
+
+async function cardsOf(call: (name: string, args: Record<string, unknown>) => Promise<Payload>): Promise<Cards> {
+  return await call("listCards", {}) as unknown as Cards;
+}
+
+async function savedCard(call: (name: string, args: Record<string, unknown>) => Promise<Payload>, input: Record<string, unknown> = ANA_CARD): Promise<Record<string, unknown>> {
+  const saved = await call("saveCard", input);
+  assert.equal(saved["created"], true);
+  return saved["card"] as Record<string, unknown>;
+}
+
+describe("naming cards", () => {
+  it("lists every card number seen on a card account, marking the holder's, before anything is named", async () => {
+    const { call, close } = await connect();
+    try {
+      const listed = await cardsOf(call);
+      assert.deepEqual(listed.namedCards, []);
+      assert.deepEqual(listed.cards, [
+        { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "1111", holder: true, rows: 4, firstSeen: "2026-10-15", lastSeen: "2026-11-20" },
+        { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "2222", rows: 3, firstSeen: "2026-10-20", lastSeen: "2026-11-18" },
+        { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "3333", rows: 1, firstSeen: "2026-11-09", lastSeen: "2026-11-09" },
+        { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "4444", rows: 1, firstSeen: "2026-11-22", lastSeen: "2026-11-22" },
+        { accountId: "card-a", account: "Banco Teste · Cartão card-a", rows: 1, firstSeen: "2026-11-10", lastSeen: "2026-11-10" },
+        { accountId: "card-b", account: "Banco Teste · Cartão card-b", lastFour: "9999", rows: 1, firstSeen: "2026-11-14", lastSeen: "2026-11-14" },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("saves a name over two numbers, shows it in listCards and selects both numbers by name or by id in every tool", async () => {
+    const { call, close } = await connect();
+    try {
+      const card = await savedCard(call);
+      assert.match(String(card["id"]), /^card_[0-9a-f]{12}$/u);
+      assert.deepEqual({ ...card, id: "x", createdAt: "t", updatedAt: "t" }, { id: "x", name: "Cartão da Ana", type: "adicional", members: ANA_CARD.cards, createdAt: "t", updatedAt: "t" });
+
+      const listed = await cardsOf(call);
+      assert.deepEqual(listed.namedCards, [card]);
+      assert.deepEqual(listed.cards.filter((entry) => "name" in entry).map((entry) => [entry["lastFour"], entry["name"], entry["type"]]), [
+        ["2222", "Cartão da Ana", "adicional"],
+        ["3333", "Cartão da Ana", "adicional"],
+      ]);
+
+      for (const match of [{ any: [{ card: "cartao da ana" }] }, { any: [{ cardId: card["id"] }] }]) {
+        const summary = await call("summarizeTransactions", { ...NOVEMBER, match, cardsBy: "date" });
+        assert.equal(summary.spent, "85.00");
+        assert.deepEqual(ids(await call("listTransactions", { ...NOVEMBER, match, limit: 100 })), ["ana-1", "ana-2", "x-1"]);
+        const comparison = await call("compareSpending", { periodA: { startDate: "2026-10-01", endDate: "2026-10-31" }, periodB: NOVEMBER, match, cardsBy: "date" }) as unknown as Record<string, { readonly spent: string }>;
+        assert.deepEqual([comparison["periodA"]?.spent, comparison["periodB"]?.spent], ["25.00", "85.00"]);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it("keeps a saved group's total in step with the card's numbers, through a new number and a rename, by name and by id", async () => {
+    const { call, raw, close } = await connect();
+    try {
+      const card = await savedCard(call);
+      await call("saveSpendingGroup", { name: "Ana", purpose: "O cartão da Ana", match: { any: [{ card: "Cartão da Ana" }] } });
+      await call("saveSpendingGroup", { name: "Ana id", purpose: "O cartão da Ana", match: { any: [{ cardId: card["id"] }] }, force: true });
+      const groupTotal = async (group: string) => (await call("summarizeTransactions", { ...NOVEMBER, group })).spent;
+      assert.deepEqual([await groupTotal("Ana"), await groupTotal("Ana id")], ["85.00", "85.00"]);
+      const before = await call("listSpendingGroups", {});
+
+      await call("updateCard", { id: card["id"], cards: [...ANA_CARD.cards, { accountId: "card-a", lastFour: "4444" }] });
+      assert.deepEqual([await groupTotal("Ana"), await groupTotal("Ana id")], ["94.99", "94.99"]);
+      assert.deepEqual(await call("listSpendingGroups", {}), before);
+
+      const renamed = await call("updateCard", { id: card["id"], name: "Cartão da Bia" });
+      assert.deepEqual(renamed["groupsRenamed"], ["Ana"]);
+      assert.equal((renamed["card"] as Record<string, unknown>)["name"], "Cartão da Bia");
+      assert.deepEqual([await groupTotal("Ana"), await groupTotal("Ana id")], ["94.99", "94.99"]);
+      const groups = (await call("listSpendingGroups", {}))["groups"] as readonly Record<string, unknown>[];
+      assert.deepEqual(groups.map((group) => [group["name"], group["match"], group["problem"]]), [
+        ["Ana", { any: [{ card: "cartao da bia" }] }, undefined],
+        ["Ana id", { any: [{ cardId: card["id"] }] }, undefined],
+      ]);
+
+      const old = await raw("summarizeTransactions", { ...NOVEMBER, match: { any: [{ card: "Cartão da Ana" }] } });
+      assert.equal(old.isError, true);
+      assert.equal(old.text, "Invalid transaction filters: match.any.0.card is not a named card; listCards shows them.");
+    } finally {
+      await close();
+    }
+  });
+
+  it("refuses a number another card owns, a name another card has, an account that isn't a connected card and a repeated number", async () => {
+    const { call, raw, close } = await connect();
+    try {
+      const card = await savedCard(call);
+      const REFUSALS: readonly { readonly input: Record<string, unknown>; readonly expected: string }[] = [
+        { input: { name: "Bia", type: "virtual", cards: [{ accountId: "card-a", lastFour: "2-222" }] }, expected: `The card ending 2222 on card-a is already saved as "Cartão da Ana" (${String(card["id"])}). Change that card with updateCard.` },
+        { input: { name: "CARTAO DA ANA ", type: "virtual", cards: [{ accountId: "card-a", lastFour: "4444" }] }, expected: `A card named "Cartão da Ana" (${String(card["id"])}) already exists. Choose another name, or change that card with updateCard.` },
+        { input: { name: "Conta", type: "virtual", cards: [{ accountId: "chk", lastFour: "4444" }] }, expected: "Invalid card: cards.0.accountId chk is not a connected credit card account." },
+        { input: { name: "Sumiu", type: "virtual", cards: [{ accountId: "acc-unknown", lastFour: "4444" }] }, expected: "Invalid card: cards.0.accountId acc-unknown is not a connected credit card account." },
+        { input: { name: "Dois", type: "virtual", cards: [{ accountId: "card-a", lastFour: "4444" }, { accountId: "card-a", lastFour: "4444" }] }, expected: "Invalid card: cards.1 repeats the card ending 4444 on card-a." },
+      ];
+      for (const { input, expected } of REFUSALS) {
+        const result = await raw("saveCard", input);
+        assert.equal(result.isError, true, JSON.stringify(input));
+        assert.equal(result.text, expected);
+      }
+      const updated = await call("updateCard", { id: card["id"], cards: [{ accountId: "card-a", lastFour: "3333" }, { accountId: "card-a", lastFour: "2222" }] });
+      assert.equal((updated["card"] as Record<string, unknown>)["name"], "Cartão da Ana");
+      assert.equal((await cardsOf(call)).namedCards.length, 1);
+    } finally {
+      await close();
+    }
+  });
+
+  it("deletes a name, leaving the groups that use it, by name or by id, with a problem until they are updated", async () => {
+    const { call, raw, close } = await connect();
+    try {
+      const card = await savedCard(call);
+      await call("saveSpendingGroup", { name: "Ana", purpose: "O cartão da Ana", match: { any: [{ card: "Cartão da Ana" }] } });
+      await call("saveSpendingGroup", { name: "Ana id", purpose: "O cartão da Ana", match: { any: [{ cardId: card["id"] }] }, force: true });
+
+      const deleted = await call("deleteCard", { id: card["id"] });
+      assert.deepEqual(deleted, { id: card["id"], deleted: 1, groupsNaming: ["Ana", "Ana id"] });
+
+      const groups = (await call("listSpendingGroups", {}))["groups"] as readonly Record<string, unknown>[];
+      assert.deepEqual(groups.map((group) => [group["name"], group["problem"]]), [
+        ["Ana", "match.any.0.card is not a named card; listCards shows them"],
+        ["Ana id", "match.any.0.cardId is not a named card; listCards shows them"],
+      ]);
+      const refused = await raw("summarizeTransactions", { ...NOVEMBER, group: "Ana id" });
+      assert.equal(refused.isError, true);
+      assert.equal(refused.text, 'Spending group "Ana id" cannot be used: match.any.0.cardId is not a named card; listCards shows them. Fix it with updateSpendingGroup.');
+      assert.deepEqual(await call("deleteCard", { id: card["id"] }), { id: card["id"], deleted: 0 });
+      assert.deepEqual((await cardsOf(call)).namedCards, []);
+    } finally {
+      await close();
+    }
+  });
+
+  it("keeps the holder mark when another card is named, and shows a card the user called titular as such", async () => {
+    const { call, close } = await connect();
+    try {
+      await savedCard(call, { name: "Meu cartão", type: "titular", cards: [{ accountId: "card-b", lastFour: "9999" }] });
+      const listed = await cardsOf(call);
+      const byNumber = new Map(listed.cards.map((entry) => [entry["lastFour"], entry]));
+      assert.equal(byNumber.get("1111")?.["holder"], true);
+      assert.deepEqual([byNumber.get("9999")?.["name"], byNumber.get("9999")?.["type"], "holder" in (byNumber.get("9999") ?? {})], ["Meu cartão", "titular", false]);
+    } finally {
+      await close();
+    }
+  });
+});

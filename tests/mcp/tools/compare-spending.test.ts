@@ -45,6 +45,7 @@ function depsWith(options: DepsOptions = {}): Deps {
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map([["conn-1", "2026-11-30"]]),
+    cardsSeen: () => [],
   };
   const source = fakeSource({ accounts: { "conn-1": accounts } });
   const clock = options.clock ?? { now: () => new Date("2026-12-14T15:00:00.000Z") };
