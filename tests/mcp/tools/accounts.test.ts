@@ -170,6 +170,50 @@ describe("MCP account tools", () => {
     });
   });
 
+  describe("holder", () => {
+    const CPF = "12345678909";
+    const CNPJ = "12345678000190";
+    const identities = {
+      "conn-1": { document: CPF, documentType: "CPF", taxNumber: CNPJ },
+      "conn-3": { document: CPF, documentType: "CPF", taxNumber: null },
+    };
+
+    it("marks every account, cards included, with its connection's holder, and none when there is no identity", async () => {
+      const source = fakeSource({ identities });
+
+      const result = await handleGetAccounts(deps(source, log));
+      const accounts = (payload(result) as { accounts: { id: string; holder?: string }[] }).accounts;
+
+      assert.deepEqual(
+        accounts.map(({ id, holder }) => [id, holder]),
+        [
+          ["acc-1", "company"], ["acc-2", "company"],
+          ["acc-3", undefined], ["acc-4", undefined],
+          ["acc-5", "person"], ["acc-6", "person"],
+        ],
+      );
+      assert.equal(source.bank.calls.filter((call) => call.startsWith("identity:")).length, 3);
+    });
+
+    it("leaves the holder out when the connection's identity is unavailable", async () => {
+      const result = await handleGetAccounts(deps(fakeSource({ identities, unreachableIdentity: ["conn-1"] }), log));
+      const accounts = (payload(result) as { accounts: { id: string; holder?: string }[] }).accounts;
+
+      assert.equal(result.isError, undefined);
+      assert.equal(accounts.find(({ id }) => id === "acc-1")?.holder, undefined);
+      assert.equal(accounts.find(({ id }) => id === "acc-5")?.holder, "person");
+    });
+
+    it("gives one account its connection's holder", async () => {
+      const source = fakeSource({ identities });
+
+      const result = await handleGetBalanceByAccount(deps(source, log), { accountId: "acc-2" });
+
+      assert.equal((payload(result) as { holder?: string }).holder, "company");
+      assert.ok(source.bank.calls.includes("identity:conn-1"));
+    });
+  });
+
   it("publishes a credit card's figure as usedCredit, never as balance", async () => {
     const result = await handleGetAccounts(deps(fakeSource(), log));
     const accounts = payload(result) as { accounts: { type: string; usedCredit?: string; balance?: string }[] };
