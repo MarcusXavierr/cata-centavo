@@ -159,7 +159,7 @@ A bank that has gone stale is never estimated. The projection is built from the 
 ## Tools
 
 **Accounts and balances**
-- `getAccounts`: lists every account across your configured connections, with balances and credit card limits.
+- `getAccounts`: lists every account across your configured connections, with balances, credit card limits and whose each account is: `person` (PF) or `company` (PJ).
 - `getBalance`: consolidated cash and credit-used figures across all connections, reported separately because they are not the same kind of number.
 - `getBalanceByAccount`: the current figures and details for one account.
 

@@ -6,6 +6,8 @@ import { z } from "zod";
 
 import { collectAccounts } from "../../core/accounts.ts";
 import { ACCOUNT_TYPES, type Account, type CreditDetails } from "../../core/account.ts";
+import type { Bank, Logger } from "../../core/contracts.ts";
+import { connectionHolders, type Holder } from "../../core/holder.ts";
 import { toDecimal } from "../format.ts";
 import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
@@ -18,7 +20,7 @@ Use this tool when:
 - You need an account map before inspecting one account or filtering financial activity.
 - You need to see which configured connections could not provide account data.
 
-Returns: Per-account figures in different units. A BANK account reports \`balance\`, the money available. A credit card reports \`usedCredit\`, how much of its limit is currently taken — this mixes the cycle in progress with instalments not yet charged, so it is not what the card owes this month and does not match the statement in a banking app. No tool here reports a card's statement amount.`;
+Returns: Per-account figures in different units. A BANK account reports \`balance\`, the money available. A credit card reports \`usedCredit\`, how much of its limit is currently taken — this mixes the cycle in progress with instalments not yet charged, so it is not what the card owes this month and does not match the statement in a banking app. No tool here reports a card's statement amount. \`holder\` says whose the account is: \`person\` for a personal (PF) connection, \`company\` for a business (PJ) one, and a card takes its connection's. It is left out when the bank publishes no identity. Two connections to the same bank can share an institution and account names, so tell them apart by \`holder\`.`;
 
 export const GET_BALANCE_BY_ACCOUNT_DESCRIPTION = `Gets the current figures and details for one account.
 
@@ -26,7 +28,7 @@ Use this tool when:
 - You need one account's numbers and already have its ID from getAccounts.
 - You need that account's credit limit and cycle dates.
 
-Returns: For a BANK account, its balance. For a credit card, \`usedCredit\` — the portion of the limit currently taken, which is not the amount owed for the month. Also the currency, type, credit limit and cycle dates when applicable, and when the connection last supplied data.`;
+Returns: For a BANK account, its balance. For a credit card, \`usedCredit\` — the portion of the limit currently taken, which is not the amount owed for the month. Also the currency, type, credit limit and cycle dates when applicable, when the connection last supplied data, and \`holder\` (\`person\` or \`company\`) as in getAccounts.`;
 
 /** Registers the account map tool. */
 export function registerGetAccounts(server: McpServer, deps: ToolDeps): void {
@@ -52,7 +54,10 @@ export async function handleGetAccounts(deps: ToolDeps): Promise<CallToolResult>
     return finishToolError(log, startedAt, configurationProblems(deps.source.problems), { problems: deps.source.problems.length });
   }
 
-  const collected = await collectAccounts(deps.source.bank, deps.source.connections, deps.source.toFailure, deps.clock);
+  const [collected, holders] = await Promise.all([
+    collectAccounts(deps.source.bank, deps.source.connections, deps.source.toFailure, deps.clock),
+    connectionHolders(deps.source.bank, deps.source.connections, log),
+  ]);
   for (const unavailable of collected.unavailable) {
     log.warn(
       {
@@ -73,7 +78,10 @@ export async function handleGetAccounts(deps: ToolDeps): Promise<CallToolResult>
     });
   }
 
-  const response = { accounts: collected.accounts.map(formatAccount), unavailable: collected.unavailable };
+  const response = {
+    accounts: collected.accounts.map((account) => formatAccount(account, holders.get(account.connectionId) ?? null)),
+    unavailable: collected.unavailable,
+  };
   log.debug({ accounts: response.accounts }, "getAccounts returned account details");
   log.info(
     { durationMs: Date.now() - startedAt, outcome: "ok", accounts: response.accounts.length, unavailable: collected.unavailable.length },
@@ -100,7 +108,7 @@ export async function handleGetBalanceByAccount(deps: ToolDeps, input: unknown):
       return finishToolError(log, startedAt, "Unknown account.", { accounts: 0 });
     }
 
-    const response = formatAccount(account);
+    const response = formatAccount(account, await holderOfAccount(deps.source.bank, account, log));
     log.debug({ account: response }, "getBalanceByAccount returned account details");
     log.info(
       { durationMs: Date.now() - startedAt, outcome: "ok", accounts: 1 },
@@ -127,13 +135,18 @@ async function getConfiguredAccount(source: Extract<Source, { readonly ok: true 
   }
 }
 
+async function holderOfAccount(bank: Bank, account: Account, log: Logger): Promise<Holder | null> {
+  const holders = await connectionHolders(bank, [account.connectionId], log);
+  return holders.get(account.connectionId) ?? null;
+}
+
 function noAccountsMessage(unavailable: readonly { readonly connectionId: string; readonly kind: string; readonly message: string }[]): string {
   return `No accounts came back from any configured connection: ${unavailable
     .map(({ connectionId, kind, message }) => `${connectionId} (${kind}): ${message}`)
     .join("; ")}`;
 }
 
-function formatAccount(account: Account): unknown {
+function formatAccount(account: Account, holder: Holder | null): unknown {
   let amountField: { usedCredit: string } | { balance: string };
   if (account.type === ACCOUNT_TYPES.credit) {
     amountField = { usedCredit: toDecimal(account.amountCents) };
@@ -144,6 +157,7 @@ function formatAccount(account: Account): unknown {
   return {
     id: account.id,
     connectionId: account.connectionId,
+    holder,
     institution: account.institution,
     name: account.name,
     type: account.type,
