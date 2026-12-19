@@ -18,7 +18,7 @@ import { tx } from "../fakes/transaction-builder.ts";
 
 const OWNER = "12345678909";
 const OWNER_CNPJ = "12345678000190";
-const OWNER_IDENTITY: OwnerIdentity = { document: OWNER, documentType: "CPF" };
+const OWNER_IDENTITY: OwnerIdentity = { document: OWNER, documentType: "CPF", taxNumber: null };
 const WIDE = { accountIds: ["acc-1"], from: "2000-01-01", to: "2100-01-01" } as const;
 const TODAY = "2026-12-14";
 
@@ -94,7 +94,7 @@ describe("self-transfers by the owner's CPF (precedence and failure)", () => {
     const w = world();
     const toCompany = tx({ id: "company", amountCents: -10_000, document: OWNER_CNPJ, categoryId: "05000000" });
 
-    await w.connect({ identities: { "conn-1": { document: OWNER_CNPJ, documentType: "CNPJ" } } }, [toCompany], "2026-12-10T00:00:00.000Z").load(["conn-1"]);
+    await w.connect({ identities: { "conn-1": { document: OWNER_CNPJ, documentType: "CNPJ", taxNumber: null } } }, [toCompany], "2026-12-10T00:00:00.000Z").load(["conn-1"]);
 
     assert.deepEqual([w.row("company")?.category, w.row("company")?.categorySrc], ["05000000", "pluggy"]);
     assert.equal(w.db.prepare("SELECT COUNT(*) AS n FROM userdata.owner_documents").get()?.["n"], 0);

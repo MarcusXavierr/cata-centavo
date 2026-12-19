@@ -138,6 +138,8 @@ export type OwnerIdentity = {
   /** Digits only. */
   readonly document: string | null;
   readonly documentType: string | null;
+  /** Digits only. A company connection's CNPJ, while `document` names the person behind it (ADR-0022). */
+  readonly taxNumber: string | null;
 };
 
 

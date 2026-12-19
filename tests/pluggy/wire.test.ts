@@ -122,10 +122,10 @@ test("a credit's payer parses next to its receiver", () => {
   assert.equal(page.results[0]?.paymentData?.payer?.documentNumber?.value, "987.654.321-00");
 });
 
-test("the identity schema keeps the document and its type and drops every other field", () => {
+test("the identity schema keeps the document, its type and the tax number and drops every other field", () => {
   const parsed = IDENTITY.parse(identityBody());
 
-  assert.deepEqual(parsed, { document: "123.456.789-09", documentType: "CPF" });
+  assert.deepEqual(parsed, { document: "123.456.789-09", documentType: "CPF", taxNumber: "123.456.789-09" });
   const serialized = JSON.stringify(parsed);
   for (const secret of Object.values(IDENTITY_SECRETS)) {
     assert.equal(serialized.includes(secret), false, secret);
@@ -137,9 +137,15 @@ test("the identity schema accepts a missing document", () => {
 });
 
 test("an owner identity carries the document as digits", () => {
-  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody())), { document: "12345678909", documentType: "CPF" });
-  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody({ document: null, documentType: null }))), { document: null, documentType: null });
-  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody({ document: "--", documentType: "CPF" }))), { document: null, documentType: "CPF" });
+  assert.deepEqual(toOwnerIdentity(IDENTITY.parse(identityBody())), { document: "12345678909", documentType: "CPF", taxNumber: "12345678909" });
+  assert.deepEqual(
+    toOwnerIdentity(IDENTITY.parse(identityBody({ document: null, documentType: null, taxNumber: null }))),
+    { document: null, documentType: null, taxNumber: null },
+  );
+  assert.deepEqual(
+    toOwnerIdentity(IDENTITY.parse(identityBody({ document: "--", documentType: "CPF", taxNumber: "12.345.678/0001-90" }))),
+    { document: null, documentType: "CPF", taxNumber: "12345678000190" },
+  );
 });
 
 test("the consent page parses a real-shaped body", () => {
