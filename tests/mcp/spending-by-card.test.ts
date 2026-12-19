@@ -314,3 +314,150 @@ describe("naming cards", () => {
     }
   });
 });
+
+type Group = Record<string, unknown>;
+
+function cents(decimal: unknown): number {
+  return Math.round(Number(decimal) * 100);
+}
+
+function sumOf(groups: readonly Group[], field: string): number {
+  return groups.reduce((sum, group) => sum + cents(group[field]), 0);
+}
+
+function bucketOf(groups: readonly Group[], accountId: string, lastFour: string | null): Group | undefined {
+  return groups.find((group) => group["accountId"] === accountId && (group["lastFour"] ?? null) === lastFour);
+}
+
+const BY_CARD = { ...NOVEMBER, groupBy: "card" };
+
+describe("spending grouped by card", () => {
+  it("gives one bucket per card, labels the holder's, and a sem cartão bucket per account", async () => {
+    const { call, close } = await connect();
+    try {
+      const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
+      const shape = summary.groups.map(({ accountId, lastFour, holder, label, spent, received, count }) => ({ accountId, lastFour, holder, label, spent, received, count }));
+      const A = "Banco Teste · Cartão card-a";
+      assert.deepEqual(shape, [
+        { accountId: "card-a", lastFour: "1111", holder: true, label: `${A} · final 1111 · titular`, spent: "170.00", received: "0.00", count: 3 },
+        { accountId: "card-b", lastFour: "9999", holder: undefined, label: "Banco Teste · Cartão card-b · final 9999", spent: "70.00", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: "2222", holder: undefined, label: `${A} · final 2222`, spent: "55.00", received: "0.00", count: 2 },
+        { accountId: "chk", lastFour: undefined, holder: undefined, label: "Banco Teste · Conta · sem cartão", spent: "42.00", received: "0.00", count: 2 },
+        { accountId: "card-a", lastFour: "3333", holder: undefined, label: `${A} · final 3333`, spent: "30.00", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: "4444", holder: undefined, label: `${A} · final 4444`, spent: "9.99", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: undefined, holder: undefined, label: `${A} · sem cartão`, spent: "0.00", received: "0.00", count: 1 },
+      ]);
+      for (const group of summary.groups) {
+        assert.ok(!("holder" in group) || group["holder"] === true);
+        assert.ok(!("lastFour" in group) || typeof group["lastFour"] === "string");
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  for (const cardsBy of ["bill", "date"]) {
+    it(`adds up per account and overall, counting cards by ${cardsBy}`, async () => {
+      const { call, close } = await connect();
+      try {
+        const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy });
+        assert.equal(sumOf(summary.groups, "spent"), cents(summary.spent));
+        assert.equal(sumOf(summary.groups, "received"), cents(summary.received));
+        for (const accountId of ["card-a", "card-b", "chk"]) {
+          const account = await call("summarizeTransactions", { ...NOVEMBER, cardsBy, match: { any: [{ accountId }] } });
+          const buckets = summary.groups.filter((group) => group["accountId"] === accountId);
+          assert.equal(sumOf(buckets, "spent"), cents(account.spent), accountId);
+          assert.equal(sumOf(buckets, "received"), cents(account.received), accountId);
+        }
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  it("filters every bucket back to exactly its rows", async () => {
+    const { call, close } = await connect();
+    try {
+      const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
+      const buckets = summary.groups.filter((group) => group["accountId"] === "card-a");
+      assert.equal(buckets.length, 5);
+      for (const bucket of buckets) {
+        const lastFour = bucket["lastFour"] ?? null;
+        const match = { any: [{ accountId: "card-a", cardLastFour: lastFour ?? "none" }] };
+        const listed = await call("listTransactions", { ...NOVEMBER, match, limit: 100 });
+        assert.equal(listed.transactions.length, bucket["count"]);
+        assert.deepEqual([...listed.transactions.map((row) => String(row["id"]))].sort(), [...(bucket["sampleIds"] as string[])].sort());
+        const filtered = await call("summarizeTransactions", { ...NOVEMBER, match, cardsBy: "date" });
+        assert.deepEqual([filtered.spent, filtered.received], [bucket["spent"], bucket["received"]]);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it("lists the 20 cards that spent most and folds the rest into Outros, still adding up", async () => {
+    const singleUse = Array.from({ length: 22 }, (_unused, index) => on("card-a", String(5000 + index))(`v-${String(index)}`, "2026-11-25", -(100 + index)));
+    const { call, close } = await connect([...ROWS, ...singleUse]);
+    try {
+      const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
+      assert.equal(summary.groups.length, 21);
+      const others = summary.groups.at(-1);
+      assert.equal(others?.["others"], true);
+      assert.equal(others["label"], "Outros");
+      assert.equal(sumOf(summary.groups, "spent"), cents(summary.spent));
+      assert.equal(sumOf(summary.groups, "received"), cents(summary.received));
+    } finally {
+      await close();
+    }
+  });
+
+  it("compares two months card by card, with the keys summarize gives", async () => {
+    const { call, close } = await connect();
+    try {
+      const comparison = await call("compareSpending", { periodA: { startDate: "2026-10-01", endDate: "2026-10-31" }, periodB: NOVEMBER, groupBy: "card", cardsBy: "date" });
+      const holder = bucketOf(comparison.groups, "card-a", "1111");
+      assert.deepEqual(holder, { accountId: "card-a", lastFour: "1111", holder: true, label: "Banco Teste · Cartão card-a · final 1111 · titular", status: "changed", spentA: "30.00", spentB: "170.00", change: "140.00", changePercent: "466.7" });
+      assert.equal(bucketOf(comparison.groups, "card-a", "3333")?.["status"], "new");
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows a named card as one bucket under its name and type, until the name is deleted", async () => {
+    const { call, close } = await connect();
+    try {
+      const card = await savedCard(call);
+      const named = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
+      const ana = named.groups.find((group) => group["card"] === "Cartão da Ana");
+      assert.deepEqual(ana && { card: ana["card"], cardType: ana["cardType"], label: ana["label"], spent: ana["spent"], count: ana["count"] }, { card: "Cartão da Ana", cardType: "adicional", label: "Cartão da Ana · adicional", spent: "85.00", count: 3 });
+      assert.ok(!("accountId" in (ana ?? {})) && !("lastFour" in (ana ?? {})));
+      assert.equal(bucketOf(named.groups, "card-a", "2222"), undefined);
+      assert.equal(bucketOf(named.groups, "card-a", "3333"), undefined);
+      assert.equal(bucketOf(named.groups, "card-a", "1111")?.["holder"], true);
+      assert.equal(sumOf(named.groups, "spent"), cents(named.spent));
+
+      const compared = await call("compareSpending", { periodA: { startDate: "2026-10-01", endDate: "2026-10-31" }, periodB: NOVEMBER, groupBy: "card", cardsBy: "date" });
+      const anaChange = compared.groups.find((group) => group["card"] === "Cartão da Ana");
+      assert.deepEqual([anaChange?.["cardType"], anaChange?.["spentA"], anaChange?.["spentB"]], ["adicional", "25.00", "85.00"]);
+
+      await call("deleteCard", { id: card["id"] });
+      const unnamed = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
+      assert.equal(bucketOf(unnamed.groups, "card-a", "2222")?.["spent"], "55.00");
+      assert.ok(unnamed.groups.every((group) => !("card" in group)));
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows a card the user named titular with that type", async () => {
+    const { call, close } = await connect();
+    try {
+      await savedCard(call, { name: "Meu cartão", type: "titular", cards: [{ accountId: "card-b", lastFour: "9999" }] });
+      const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
+      const mine = summary.groups.find((group) => group["card"] === "Meu cartão");
+      assert.deepEqual([mine?.["cardType"], mine?.["label"], mine?.["spent"]], ["titular", "Meu cartão · titular", "70.00"]);
+    } finally {
+      await close();
+    }
+  });
+});

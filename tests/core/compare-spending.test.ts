@@ -271,6 +271,31 @@ describe("compareSpending ordering and cap", () => {
   });
 });
 
+describe("compareSpending by card", () => {
+  const card = (lastFour: string, cents: number): DerivedTransaction => derived({ id: `c-${lastFour}-${String(cents)}`, accountId: "card-a", cardLastFour: lastFour, amountCents: -cents });
+
+  it("joins each card by account and last four, so the same number on two accounts stays apart", () => {
+    const comparison = compare(
+      [card("1111", 300), derived({ id: "b-1111", accountId: "card-b", cardLastFour: "1111", amountCents: -50 })],
+      [card("1111", 1_700), card("3333", 300)],
+      GROUP_BY.card,
+    );
+
+    const key = (accountId: string, lastFour: string): string => JSON.stringify(["card", accountId, lastFour]);
+    assert.deepEqual([keyed(byKey(comparison, key("card-a", "1111"))).status, keyed(byKey(comparison, key("card-a", "3333"))).status, keyed(byKey(comparison, key("card-b", "1111"))).status], ["changed", "new", "gone"]);
+    assertInvariants(comparison);
+  });
+
+  it("folds the twenty-first card into others, like merchants", () => {
+    const cards = (growth: 0 | 1): Rows => Array.from({ length: 21 }, (_, index) => card(String(5000 + index), 100 + growth * (index + 1) * 10));
+    const comparison = compare(cards(0), cards(1), GROUP_BY.card);
+
+    assert.equal(comparison.changes.length, 21);
+    assert.equal(comparison.changes.at(-1)?.kind, "others");
+    assertInvariants(comparison);
+  });
+});
+
 describe("compareSpending and money set aside", () => {
   const POT = "TRANSFERENCIA_SALDO_RESERVADO";
   const rowsA = [spend("GROCER", 1_000, { localDate: "2026-10-05" }), derived({ id: "pot-out", descriptionNorm: "DINHEIRO RETIRADO", categoryId: "05060000", operationType: POT, amountCents: 400, localDate: "2026-10-06" })];

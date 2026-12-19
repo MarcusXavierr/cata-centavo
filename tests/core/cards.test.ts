@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  cardBucket,
+  cardBucketKey,
   CARD_TYPES,
   isCardType,
   isHolderCard,
@@ -87,5 +89,30 @@ describe("references to a named card in a stored match", () => {
     assert.equal(matchNamesCard(byName, { nameKey: "cartao da ana", id: ANA.id }), true);
     assert.equal(matchNamesCard(byId, { nameKey: "cartao da ana", id: ANA.id }), true);
     assert.equal(matchNamesCard(unrelated, { nameKey: "cartao da ana", id: ANA.id }), false);
+  });
+});
+
+describe("the card bucket key", () => {
+  const CASES = [
+    { name: "a named card", row: { accountId: "card-a", cardLastFour: "2222", namedCard: { id: ANA.id, name: ANA.name, type: ANA.type } }, bucket: { kind: "named", cardId: ANA.id } },
+    { name: "a card nobody named", row: { accountId: "card-a", cardLastFour: "1111" }, bucket: { kind: "card", accountId: "card-a", lastFour: "1111" } },
+    { name: "a row without a card number", row: { accountId: "chk", cardLastFour: null }, bucket: { kind: "card", accountId: "chk", lastFour: null } },
+  ] as const;
+
+  for (const { name, row, bucket } of CASES) {
+    it(`round-trips ${name}`, () => {
+      assert.deepEqual(cardBucket(cardBucketKey(row)), bucket);
+    });
+  }
+
+  it("keeps the same number on two accounts apart", () => {
+    assert.notEqual(cardBucketKey({ accountId: "card-a", cardLastFour: "1111" }), cardBucketKey({ accountId: "card-b", cardLastFour: "1111" }));
+  });
+
+  it("refuses a key it did not write", () => {
+    for (const key of ['"card-a"', JSON.stringify(["other", "x"]), JSON.stringify(["card", 1, "1111"]), JSON.stringify(["named"]), JSON.stringify(["card", "a", "1111", "x"])]) {
+      assert.throws(() => cardBucket(key), /not a card bucket key/u, key);
+    }
+    assert.throws(() => cardBucket("card-a"), SyntaxError);
   });
 });

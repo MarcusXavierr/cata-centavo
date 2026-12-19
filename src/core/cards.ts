@@ -63,6 +63,61 @@ function memberKey(accountId: string, lastFour: string | null): string {
   return `${accountId}\u0000${lastFour ?? ""}`;
 }
 
+/** Where a row lands on the card axis: its named card, or else its account and card number (`null` for no number). */
+export type CardBucket =
+  | { readonly kind: "named"; readonly cardId: string }
+  | { readonly kind: "card"; readonly accountId: string; readonly lastFour: string | null };
+
+/**
+ * The card axis's group key (ADR-0023): the named card when the row is
+ * stamped with one, else account + last four, so the same number on two
+ * accounts never merges. Opaque to everything but `cardBucket`, its decoder.
+ */
+export function cardBucketKey(row: CardRow): string {
+  if (row.namedCard !== undefined) {
+    return JSON.stringify(["named", row.namedCard.id]);
+  }
+  return JSON.stringify(["card", row.accountId, row.cardLastFour]);
+}
+
+/** Reads back a key `cardBucketKey` wrote; any other string is a bug, so it throws. */
+export function cardBucket(key: string): CardBucket {
+  const parts = partsOf(key);
+  const bucket = namedBucket(parts) ?? numberBucket(parts);
+  if (bucket === null) {
+    throw new Error(`${key} is not a card bucket key`);
+  }
+  return bucket;
+}
+
+function namedBucket(parts: readonly unknown[]): CardBucket | null {
+  const [kind, cardId] = parts;
+  if (parts.length === 2 && kind === "named" && typeof cardId === "string") {
+    return { kind: "named", cardId };
+  }
+  return null;
+}
+
+function numberBucket(parts: readonly unknown[]): CardBucket | null {
+  const [kind, accountId, lastFour] = parts;
+  if (parts.length === 3 && kind === "card" && typeof accountId === "string" && isLastFour(lastFour)) {
+    return { kind: "card", accountId, lastFour };
+  }
+  return null;
+}
+
+function partsOf(key: string): readonly unknown[] {
+  const parts: unknown = JSON.parse(key);
+  if (Array.isArray(parts)) {
+    return parts as unknown[];
+  }
+  return [];
+}
+
+function isLastFour(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
 /** Whether `lastFour` is the holder's own card on `account`: the last four of the account's number (ADR-0023). */
 export function isHolderCard(account: Account | undefined, lastFour: string | null): boolean {
   const holder = account?.credit?.holderLastFour ?? null;

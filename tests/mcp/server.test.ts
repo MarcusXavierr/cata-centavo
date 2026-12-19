@@ -105,9 +105,9 @@ describe("MCP server", () => {
       assert.equal(properties?.["search"]?.type, "string", name);
     }
     const getProperties = result.tools.find((tool) => tool.name === "summarizeTransactions")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
-    assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory"]);
+    assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory", "card"]);
     const compareProperties = result.tools.find((tool) => tool.name === "compareSpending")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
-    assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory"]);
+    assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory", "card"]);
     assert.deepEqual(getProperties?.["cardsBy"]?.enum, ["bill", "date"]);
     assert.deepEqual(compareProperties?.["cardsBy"]?.enum, ["bill", "date"]);
 

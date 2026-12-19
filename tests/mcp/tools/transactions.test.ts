@@ -1008,3 +1008,17 @@ describe("the group descriptions", () => {
     assert.match(LIST_TRANSACTIONS_DESCRIPTION, /`group` takes the name of a saved spending group and lists the rows its saved `match` catches\. It cannot be combined with `match`\./u);
   });
 });
+
+describe("the card descriptions", () => {
+  it("explains grouping and filtering by card in summarizeTransactions and listTransactions, never with the old tool name", () => {
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /grouped by category, subcategory, month, merchant, counterparty, account or card/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /`groupBy: "card"` gives one group per card/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /`holder: true`/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /`listCards`/u);
+    for (const description of [SUMMARIZE_TRANSACTIONS_DESCRIPTION, LIST_TRANSACTIONS_DESCRIPTION]) {
+      assert.match(description, /`cardLastFour`/u);
+      assert.match(description, /`cardId`/u);
+      assert.doesNotMatch(description, new RegExp(["get", "Transactions\\b"].join(""), "u"));
+    }
+  });
+});

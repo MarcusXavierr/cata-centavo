@@ -336,6 +336,39 @@ describe("groupRows", () => {
   });
 });
 
+describe("groupRows by card", () => {
+  const ANA = { id: "card_aaaaaaaaaaaa", name: "Cartão da Ana", type: "adicional" } as const;
+  const rows: readonly CountedTransaction[] = [
+    derived({ id: "h", accountId: "card-a", cardLastFour: "1111", amountCents: -10_000 }),
+    derived({ id: "a1", accountId: "card-a", cardLastFour: "2222", amountCents: -4_000 }),
+    { ...derived({ id: "a2", accountId: "card-a", cardLastFour: "2222", amountCents: -3_000 }), namedCard: ANA },
+    { ...derived({ id: "a3", accountId: "card-a", cardLastFour: "3333", amountCents: -9_500 }), namedCard: ANA },
+    derived({ id: "pay", accountId: "card-a", cardLastFour: null, amountCents: 20_000 }),
+    derived({ id: "chk", accountId: "chk", cardLastFour: null, amountCents: -500 }),
+  ];
+  const grouped = groupRows(rows, TODAY, GROUP_BY.card);
+
+  it("puts every row in exactly one bucket, so the buckets add up to the totals", () => {
+    assert.equal(grouped.states.reduce((sum, state) => sum + state.rows.length, 0), rows.length);
+    assert.equal(grouped.states.reduce((sum, state) => sum + state.spentCents, 0), grouped.spentCents);
+    assert.equal(grouped.states.reduce((sum, state) => sum + state.receivedCents, 0), grouped.receivedCents);
+  });
+
+  it("keys a named row on its card, never on its number, and orders the buckets by spending", () => {
+    assert.deepEqual(grouped.states.map((state) => [state.key, state.rows.map((row) => row.id)]), [
+      [JSON.stringify(["named", ANA.id]), ["a2", "a3"]],
+      [JSON.stringify(["card", "card-a", "1111"]), ["h"]],
+      [JSON.stringify(["card", "card-a", "2222"]), ["a1"]],
+      [JSON.stringify(["card", "chk", null]), ["chk"]],
+      [JSON.stringify(["card", "card-a", null]), ["pay"]],
+    ]);
+  });
+
+  it("caps the axis at 20 like merchants", () => {
+    assert.equal(groupLimit(GROUP_BY.card), 20);
+  });
+});
+
 describe("groupLimit", () => {
   const LIMITS: readonly { readonly groupBy: (typeof GROUP_BY)[keyof typeof GROUP_BY]; readonly limit: number }[] = [
     { groupBy: GROUP_BY.merchant, limit: 20 },

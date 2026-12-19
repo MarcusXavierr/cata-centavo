@@ -441,3 +441,10 @@ describe("compareSpending reports the subcategory lower bound per period", () =>
     assert.match(COMPARE_SPENDING_DESCRIPTION, /groups and `change` compare spending only/u);
   });
 });
+
+describe("compareSpending by card", () => {
+  it("says it compares card by card with summarizeTransactions' keys", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /`groupBy: "card"` compares card by card, with the same keys as `summarizeTransactions`/u);
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /`cardLastFour`/u);
+  });
+});

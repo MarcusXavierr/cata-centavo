@@ -1,10 +1,11 @@
 import type { Account } from "../../core/account.ts";
 import type { GroupBy } from "../../core/aggregate.ts";
+import type { NamedCard } from "../../core/cards.ts";
 import type { PeriodSpending, SpendingChange, SpendingComparison } from "../../core/compare-spending.ts";
 import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import { toDecimal, toPercent } from "../format.ts";
 import { spentGapsField } from "./category-format.ts";
-import { formatCards, KEY_FIELDS, labelOf, savedField, type CardCounting } from "./transactions-format.ts";
+import { formatCards, keyFieldsOf, labelOf, savedField, type CardCounting, type LabelContext } from "./transactions-format.ts";
 
 export type SerializeComparisonOptions = {
   readonly comparison: SpendingComparison;
@@ -13,6 +14,8 @@ export type SerializeComparisonOptions = {
   readonly groupBy: GroupBy;
   readonly currency: string;
   readonly accounts: readonly Account[];
+  /** The user's named cards, which the card axis labels its groups with. */
+  readonly namedCards: readonly NamedCard[];
   readonly dataThrough: ReadonlyMap<string, string>;
   /** Each period's lower-bound report; `null` when the request did not filter or group by a subcategory. */
   readonly gaps: { readonly periodA: readonly SubcategoryGap[] | null; readonly periodB: readonly SubcategoryGap[] | null };
@@ -32,7 +35,7 @@ export function serializeComparison(options: SerializeComparisonOptions): unknow
     periodB: serializePeriod(comparison.periodB, options.counting.periodB, accounts, options.gaps.periodB),
     change: toDecimal(comparison.changeCents),
     changePercent: percentOf(comparison.changeTenths),
-    groups: comparison.changes.map((change) => serializeChange(change, groupBy, accounts)),
+    groups: comparison.changes.map((change) => serializeChange(change, groupBy, { accounts, namedCards: options.namedCards })),
     accountsCovered: accounts.length,
     dataThrough: [...options.dataThrough].map(([connectionId, through]) => ({ connectionId, through })),
   };
@@ -59,7 +62,7 @@ function upcomingField(upcoming: PeriodSpending["upcoming"]): Readonly<Record<st
   return { upcoming: { total: toDecimal(upcoming.totalCents), count: upcoming.count } };
 }
 
-function serializeChange(change: SpendingChange, groupBy: GroupBy, accounts: readonly Account[]): unknown {
+function serializeChange(change: SpendingChange, groupBy: GroupBy, context: LabelContext): unknown {
   const money = {
     spentA: toDecimal(change.spentACents),
     spentB: toDecimal(change.spentBCents),
@@ -69,7 +72,7 @@ function serializeChange(change: SpendingChange, groupBy: GroupBy, accounts: rea
   if (change.kind === "others") {
     return { others: true, label: "Outros", groupCount: change.groupCount, ...money };
   }
-  return { [KEY_FIELDS[groupBy]]: change.key, label: labelOf(groupBy, change, accounts), status: change.status, ...money };
+  return { ...keyFieldsOf(groupBy, change, context), label: labelOf(groupBy, change, context), status: change.status, ...money };
 }
 
 function percentOf(tenths: number | null): string | null {
