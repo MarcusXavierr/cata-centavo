@@ -1,21 +1,16 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type { Account } from "../../core/account.ts";
-import type { UnavailableConnection } from "../../core/accounts.ts";
 import { identifyOpenCycle } from "../../core/bill.ts";
 import type { ClosingDayStore, Logger } from "../../core/contracts.ts";
 import { localDayOf, todayIn } from "../../core/date.ts";
 import type { DerivedTransaction } from "../../core/transaction.ts";
-import type { TransactionReader } from "../../core/transactions.ts";
-import type { Source } from "../source.ts";
+import type { LoadResult, TransactionReader } from "../../core/transactions.ts";
 import { formatCycle, formatDerivedFigures, formatSummaryBase } from "./bill-summary-format.ts";
 import { finishToolError, textResult, type ToolDeps } from "./result.ts";
 
-type OkSource = Extract<Source, { readonly ok: true }>;
-
 export type BillSummaryExecution = {
   readonly deps: ToolDeps;
-  readonly source: OkSource;
   readonly reader: TransactionReader;
   readonly account: Account;
   readonly startedAt: number;
@@ -23,27 +18,25 @@ export type BillSummaryExecution = {
 
 /** Refreshes the card's connection, then reports whatever the cache can support. */
 export async function executeBillSummary(options: BillSummaryExecution): Promise<CallToolResult> {
-  const { deps, source, reader, account: resolvedAccount, startedAt } = options;
+  const { deps, reader, account: resolvedAccount, startedAt } = options;
   const loaded = await reader.load([resolvedAccount.connectionId]);
-  const unavailable = unavailableFor(loaded.unavailable, resolvedAccount.connectionId);
-  const refusal = unavailableResult(unavailable, resolvedAccount, deps.log, startedAt);
+  const refusal = refuseUnavailable({ loaded, account: resolvedAccount, tool: "getBillSummary", log: deps.log, startedAt });
   if (refusal !== null) {
     return refusal;
   }
 
   const account = loaded.accounts.find(({ id }) => id === resolvedAccount.id) ?? resolvedAccount;
-  return summarizeCachedCard({ deps, source, reader, account });
+  return summarizeCachedCard({ deps, reader, account });
 }
 
 type CachedCardSummary = {
   readonly deps: ToolDeps;
-  readonly source: OkSource;
   readonly reader: TransactionReader;
   readonly account: Account;
 };
 
-async function summarizeCachedCard(options: CachedCardSummary): Promise<CallToolResult> {
-  const { deps, source, reader, account } = options;
+function summarizeCachedCard(options: CachedCardSummary): CallToolResult {
+  const { deps, reader, account } = options;
   const rows = reader.cardRows(account.id);
   const base = formatSummaryBase(account);
   if (rows.length === 0) {
@@ -62,12 +55,12 @@ async function summarizeCachedCard(options: CachedCardSummary): Promise<CallTool
     });
   }
 
-  return summarizeDatedCard({ deps, source, account, rows, base, today, dataThrough });
+  return summarizeDatedCard({ deps, reader, account, rows, base, today, dataThrough });
 }
 
 type DatedCardSummary = {
   readonly deps: ToolDeps;
-  readonly source: OkSource;
+  readonly reader: Pick<TransactionReader, "bills">;
   readonly account: Account;
   readonly rows: readonly DerivedTransaction[];
   readonly base: Readonly<Record<string, unknown>>;
@@ -75,9 +68,9 @@ type DatedCardSummary = {
   readonly dataThrough: string;
 };
 
-async function summarizeDatedCard(options: DatedCardSummary): Promise<CallToolResult> {
-  const { deps, source, account, rows, base, today, dataThrough } = options;
-  const bills = await source.bank.getBills(account);
+function summarizeDatedCard(options: DatedCardSummary): CallToolResult {
+  const { deps, reader, account, rows, base, today, dataThrough } = options;
+  const bills = reader.bills(account.id) ?? [];
   const storedDay = storedClosingDay(deps.closingDays, account.id);
   const balanceDueDate = dateOnly(account.credit?.balanceDueDate ?? null);
   const openCycle = identifyOpenCycle(bills, storedDay, balanceDueDate, today);
@@ -108,31 +101,31 @@ function storedClosingDay(store: ClosingDayStore | null | undefined, accountId: 
   return store.list().find((entry) => entry.accountId === accountId)?.day ?? null;
 }
 
-function unavailableFor(
-  unavailable: readonly UnavailableConnection[],
-  connectionId: string,
-): UnavailableConnection | null {
-  return unavailable.find((candidate) => candidate.connectionId === connectionId) ?? null;
-}
+export type UnavailableRefusal = {
+  readonly loaded: LoadResult;
+  readonly account: Account;
+  readonly tool: string;
+  readonly log: Logger;
+  readonly startedAt: number;
+};
 
 /**
- * Only the failures the model can act on become readable content. Anything else
- * throws, because a protocol error is the channel a human reads.
+ * The refusal when the card's connection could not be refreshed, or `null`
+ * when it was. Only the failures the model can act on become readable
+ * content. Anything else throws, because a protocol error is the channel a
+ * human reads.
  */
-function unavailableResult(
-  unavailable: UnavailableConnection | null,
-  account: Account,
-  log: Logger,
-  startedAt: number,
-): CallToolResult | null {
-  if (unavailable === null) {
+export function refuseUnavailable(options: UnavailableRefusal): CallToolResult | null {
+  const { loaded, account, tool, log, startedAt } = options;
+  const unavailable = loaded.unavailable.find((candidate) => candidate.connectionId === account.connectionId);
+  if (unavailable === undefined) {
     return null;
   }
   if (!isReadableUnavailable(unavailable.kind)) {
     throw new Error(unavailable.message);
   }
   return finishToolError(log, startedAt, unavailable.message, {
-    tool: "getBillSummary",
+    tool,
     accountId: account.id,
     connectionId: unavailable.connectionId,
     kind: unavailable.kind,

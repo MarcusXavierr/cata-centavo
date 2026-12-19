@@ -35,6 +35,8 @@ function recordingDeps(): Recording {
     },
     cardRows: () => [],
     dataThrough: () => new Map(),
+    bills: () => null,
+    billPayments: () => [],
   };
   const source = fakeSource({ connections: [connection("conn-1")], accounts: { "conn-1": [account("acc-1")] } });
   return { source, reader, writer: source.writer, clock: { now: () => new Date("2026-12-20T15:00:00.000Z") }, log: fakeLogger(), filters, loads: () => loads };

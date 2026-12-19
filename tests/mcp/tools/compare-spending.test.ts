@@ -45,6 +45,8 @@ function depsWith(options: DepsOptions = {}): Deps {
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map([["conn-1", "2026-11-30"]]),
+    bills: () => null,
+    billPayments: () => [],
   };
   const source = fakeSource({ accounts: { "conn-1": accounts } });
   const clock = options.clock ?? { now: () => new Date("2026-12-14T15:00:00.000Z") };
@@ -311,7 +313,8 @@ describe("compareSpending counts card spending the way summarizeTransactions doe
     tx({ id: "pot-out", accountId: "acc-1", localDate: "2026-10-16", occurredAt: "2026-10-16T15:00:00.000Z", amountCents: 5_000, description: "DINHEIRO RETIRADO META", descriptionNorm: "DINHEIRO RETIRADO META", categoryId: "05060000", operationType: "TRANSFERENCIA_SALDO_RESERVADO" }),
   ];
 
-  const BILL_CALLS = { bill: ["bills:card-1", "bills:card-2"], date: [] } as const;
+  /** The cold walk asks each card once, whatever the mode; the summaries after it ask for none. */
+  const BILL_CALLS = { bill: ["bills:card-1", "bills:card-2"], date: ["bills:card-1", "bills:card-2"] } as const;
 
   for (const cardsBy of ["bill", "date"] as const) {
     it(`equals two summarizeTransactions calls with cardsBy: "${cardsBy}"`, async () => {
@@ -332,6 +335,7 @@ describe("compareSpending counts card spending the way summarizeTransactions doe
       assert.deepEqual(compared.periodB["saved"], summaryB["saved"]);
       assert.deepEqual(compared.periodB["saved"], { deposited: "700.00", withdrawn: "0.00", net: "700.00" });
       assert.deepEqual(billCalls, BILL_CALLS[cardsBy]);
+      assert.deepEqual(deps.bankCalls.filter((call) => call.startsWith("bills:")).sort(), BILL_CALLS[cardsBy]);
     });
   }
 
@@ -384,14 +388,13 @@ describe("compareSpending counts card spending the way summarizeTransactions doe
     assert.deepEqual(deps.bankCalls, []);
   });
 
-  it("fails the whole comparison when a card's bills cannot be read", async () => {
-    const deps = cardSpendingDeps(rows);
-    const billsDown = { ...deps, source: { ...deps.source, bank: { ...deps.source.bank, getBills: async () => Promise.reject(new Error("bills endpoint down")) } } };
+  it("still compares when the cards' bills cannot be read, and equals two summaries", async () => {
+    const deps = cardSpendingDeps(rows, "2026-12-20", ["card-1", "card-2"]);
 
-    const result = await handleCompareSpending(billsDown, { periodA: OCTOBER, periodB: NOVEMBER });
+    const compared = await compareOk(deps, { periodA: OCTOBER, periodB: NOVEMBER });
+    const summaryB = await summarizeOk(deps, NOVEMBER);
 
-    assert.equal(result.isError, true);
-    assert.match(textOf(result), /^Cannot read transactions: bills endpoint down/u);
+    assert.equal(compared.periodB["spent"], summaryB["spent"]);
   });
 });
 
@@ -438,5 +441,9 @@ describe("compareSpending reports the subcategory lower bound per period", () =>
   it("explains that each range carries saved while the groups and change compare spending only", () => {
     assert.match(COMPARE_SPENDING_DESCRIPTION, /Each range also carries `saved`/u);
     assert.match(COMPARE_SPENDING_DESCRIPTION, /groups and `change` compare spending only/u);
+  });
+
+  it("explains that a card credit the card's own bill lists as a payment is left out", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /A payment to a card that isn't connected still counts\. A card credit the card's own bill lists as a payment is left out too\./u);
   });
 });

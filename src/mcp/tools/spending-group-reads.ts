@@ -53,7 +53,7 @@ export type MonthTotal = PreviewMonth & {
 };
 
 export type MonthTotalsOptions = {
-  readonly reader: Pick<TransactionReader, "query">;
+  readonly reader: Pick<TransactionReader, "query" | "billPayments">;
   readonly accounts: readonly Account[];
   readonly match: TransactionMatch;
   readonly months: readonly PreviewMonth[];

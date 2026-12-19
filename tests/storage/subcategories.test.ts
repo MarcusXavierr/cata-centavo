@@ -142,7 +142,7 @@ describe("the category writer at any depth", () => {
 /** One row's totals, with the bill payments stamped over every row the way the spending read does (ADR-0018). */
 function totalsOf(store: ReturnType<ReturnType<typeof setup>["walk"]>, id: string): Aggregate {
   const rows = store.query(WIDE);
-  return aggregate(markBillPayments(rows, rows, TODAY).filter((row) => row.id === id), TODAY);
+  return aggregate(markBillPayments(rows, rows, [], TODAY).filter((row) => row.id === id), TODAY);
 }
 
 function spentOn(store: ReturnType<ReturnType<typeof setup>["walk"]>, id: string): number {

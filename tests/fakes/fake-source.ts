@@ -16,7 +16,7 @@ import type { CategoryWriter } from "../../src/core/contracts.ts";
 export type FakeSourceOptions = Pick<
   FakeBankOptions,
   | "accounts" | "connections" | "unreachable" | "transactions" | "bills" | "investments" | "loans" | "investmentHistory" | "consents"
-  | "unreachableConsent" | "identities" | "unreachableIdentity"
+  | "unreachableConsent" | "identities" | "unreachableIdentity" | "unreachableBills"
 >;
 export type FakeSource = Extract<Source, { readonly ok: true }> & {
   readonly bank: FakeBank;
@@ -80,6 +80,11 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     identityFields = { ...identityFields, unreachableIdentity: options.unreachableIdentity };
   }
 
+  let unreachableBillFields: Pick<FakeBankOptions, "unreachableBills"> = {};
+  if (options.unreachableBills !== undefined) {
+    unreachableBillFields = { unreachableBills: options.unreachableBills };
+  }
+
   let historyFields: Pick<FakeBankOptions, "investmentHistory"> = {};
   if (options.investmentHistory !== undefined) {
     historyFields = { investmentHistory: options.investmentHistory };
@@ -97,6 +102,7 @@ export function fakeSource(options: FakeSourceOptions = {}): FakeSource {
     ...loanFields,
     ...historyFields,
     ...unreachableConsentFields,
+    ...unreachableBillFields,
   });
   const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
   const store = createTransactionStore(db, fakeLogger());

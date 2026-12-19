@@ -401,6 +401,21 @@ describe("toBill", () => {
       }
     });
   }
+
+  it("keeps each payment with its UTC day and mode, and still sums them", () => {
+    const bill = toBill(wireBill({
+      payments: [
+        { id: "pay-1", amount: 250, paymentDate: "2026-11-22T03:00:00.000Z", paymentMode: "BANK_SLIP" },
+        { id: null, amount: 12.34, paymentDate: null, paymentMode: null },
+      ],
+    }), CARD_ACCOUNT);
+
+    assert.deepEqual(bill.payments, [
+      { id: "pay-1", amountCents: 25_000, date: "2026-11-22", mode: "BANK_SLIP" },
+      { id: null, amountCents: 1_234, date: null, mode: null },
+    ]);
+    assert.deepEqual([bill.paymentsCents, bill.paymentCount], [26_234, 2]);
+  });
 });
 
 describe("toTransaction", () => {

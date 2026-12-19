@@ -169,6 +169,39 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE transactions ADD COLUMN merchant_cnae TEXT;
     `,
   },
+  {
+    to: 8,
+    up: `
+      CREATE TABLE bills (
+        account_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        id TEXT NOT NULL,
+        closing_date TEXT,
+        due_date TEXT NOT NULL,
+        total_cents INTEGER NOT NULL,
+        currency TEXT NOT NULL,
+        minimum_payment_cents INTEGER,
+        finance_charges_cents INTEGER NOT NULL,
+        payments_cents INTEGER NOT NULL,
+        payment_count INTEGER NOT NULL
+      );
+      CREATE INDEX bills_by_account ON bills(account_id, position);
+      CREATE TABLE bill_payments (
+        account_id TEXT NOT NULL,
+        bill_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        payment_id TEXT,
+        amount_cents INTEGER NOT NULL,
+        payment_date TEXT,
+        payment_mode TEXT
+      );
+      CREATE INDEX bill_payments_by_date ON bill_payments(account_id, payment_date);
+      CREATE TABLE bill_sync (
+        account_id TEXT PRIMARY KEY,
+        last_updated_at TEXT
+      );
+    `,
+  },
 ];
 
 /**
