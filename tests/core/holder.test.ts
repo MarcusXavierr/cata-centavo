@@ -50,6 +50,8 @@ describe("connectionHolders", () => {
     const holders = await connectionHolders(bank, ["conn-1"], log);
 
     assert.equal(holders.get("conn-1"), null);
-    assert.equal(log.lines.filter((line) => line.level === "warn").length, 1);
+    const warnings = log.lines.filter((line) => line.level === "warn");
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0]?.fields["connectionId"], "conn-1");
   });
 });
