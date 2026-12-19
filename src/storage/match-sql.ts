@@ -1,5 +1,5 @@
 import type { ConditionKind, ConditionValues, MatchRule, TransactionMatch } from "../core/transaction-match.ts";
-import { CONDITION_KINDS } from "../core/transaction-match.ts";
+import { CONDITION_KINDS, NO_CARD } from "../core/transaction-match.ts";
 import { categoryCondition } from "./category-filter.ts";
 import { MATCH_REGEXP } from "./regexp-function.ts";
 
@@ -11,7 +11,9 @@ type ConditionSql = { readonly [Kind in ConditionKind]: (value: ConditionValues[
 /**
  * What each condition means, in SQL over the derived row (outside the CTE, so
  * a category compares the derived value). The only place a condition is
- * defined: the preview reads these same fragments back as flags.
+ * defined: the preview reads these same fragments back as flags. `card` and
+ * `cardId` read the user's named cards when the query runs, so a saved group
+ * catches a number added to its card with no rewrite (ADR-0023).
  */
 const CONDITION_SQL: ConditionSql = {
   category: (value) => categoryCondition([value]),
@@ -24,7 +26,25 @@ const CONDITION_SQL: ConditionSql = {
   paymentMethod: (value) => ({ sql: "payment_method = ?", parameters: [value] }),
   mcc: (value) => ({ sql: "mcc = ?", parameters: [value] }),
   amount: amountSql,
+  cardLastFour: cardLastFourSql,
+  card: (value) => ({ sql: `EXISTS (SELECT 1 FROM userdata.named_card_members m JOIN userdata.named_cards c ON c.id = m.card_id WHERE c.name_key = ? AND ${MEMBER_OF_ROW})`, parameters: [value] }),
+  cardId: (value) => ({ sql: `EXISTS (SELECT 1 FROM userdata.named_card_members m WHERE m.card_id = ? AND ${MEMBER_OF_ROW})`, parameters: [value] }),
 };
+
+/**
+ * A named card's member matching the row. The outer columns are qualified,
+ * because `m` has an `account_id` too: unqualified, it would compare `m` with
+ * itself and catch every row. So every query that applies a `match` must
+ * select `FROM derived`.
+ */
+const MEMBER_OF_ROW = "m.account_id = derived.account_id AND m.last_four = derived.card_last_four";
+
+function cardLastFourSql(value: ConditionValues["cardLastFour"]): SqlFragment {
+  if (value === NO_CARD) {
+    return { sql: "card_last_four IS NULL", parameters: [] };
+  }
+  return { sql: "card_last_four = ?", parameters: [value] };
+}
 
 function amountSql(range: ConditionValues["amount"]): SqlFragment {
   const clauses: string[] = [];

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore } from "../core/contracts.ts";
+import type { CardSeen, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore } from "../core/contracts.ts";
 import type { TransactionMatch } from "../core/transaction-match.ts";
 import type { DerivedTransaction, Transaction } from "../core/transaction.ts";
 import { categoryCondition } from "./category-filter.ts";
@@ -83,6 +83,7 @@ export function createTransactionStore(db: DatabaseSync, log: Logger, clock: Clo
     flagMatch: (filter, match) => flagMatch(db, filter, match),
     cardRows: (accountId) => findCardRows(db, accountId),
     dataThrough: (accountIds, today) => readDataThrough(db, accountIds, today),
+    cardsSeen: (accountIds) => readCardsSeen(db, accountIds),
     rememberOwner: ownerWriter(db, clock),
   };
 }
@@ -230,6 +231,30 @@ function readDataThrough(db: DatabaseSync, accountIds: readonly string[], today:
   const sql = `SELECT connection_id, MAX(local_date) AS through FROM transactions WHERE account_id IN (${placeholders(accountIds.length)}) AND local_date <= ? GROUP BY connection_id`;
   const rows = db.prepare(sql).all(...accountIds, today) as Record<string, unknown>[];
   return new Map(rows.map((row) => [String(row["connection_id"]), String(row["through"])]));
+}
+
+function readCardsSeen(db: DatabaseSync, accountIds: readonly string[]): readonly CardSeen[] {
+  // Stryker disable next-line ConditionalExpression,BlockStatement: an empty SQL IN list is already empty in SQLite; this guard avoids dialect-dependent SQL.
+  if (accountIds.length === 0) {
+    return [];
+  }
+  const sql = `SELECT account_id, card_last_four, COUNT(*) AS rows, MIN(local_date) AS first_seen, MAX(local_date) AS last_seen
+    FROM transactions WHERE account_id IN (${placeholders(accountIds.length)}) GROUP BY account_id, card_last_four`;
+  const rows = db.prepare(sql).all(...accountIds) as Record<string, unknown>[];
+  return rows.map((row) => ({
+    accountId: String(row["account_id"]),
+    lastFour: nullableText(row["card_last_four"]),
+    rows: Number(row["rows"]),
+    firstSeen: String(row["first_seen"]),
+    lastSeen: String(row["last_seen"]),
+  }));
+}
+
+function nullableText(value: unknown): string | null {
+  if (value === null) {
+    return null;
+  }
+  return String(value);
 }
 
 /**

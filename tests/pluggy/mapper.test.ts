@@ -113,8 +113,35 @@ describe("toAccount", () => {
         balanceCloseDate: null,
         balanceDueDate: new Date("2026-08-15"),
         brand: "MASTERCARD",
+        holderLastFour: "0000",
       },
     });
+  });
+
+  const HOLDER_CASES: readonly { readonly name: string; readonly number: string | null | undefined; readonly expected: string | null }[] = [
+    { name: "a four-digit account number", number: "1111", expected: "1111" },
+    { name: "a longer punctuated number, keeping only the last four", number: "0001234-5678", expected: "5678" },
+    { name: "no number", number: undefined, expected: null },
+    { name: "a null number", number: null, expected: null },
+    { name: "a number without digits", number: "abc-", expected: null },
+  ];
+
+  for (const { name, number, expected } of HOLDER_CASES) {
+    it(`reads the holder card's last four from ${name}`, () => {
+      const account = toAccount({ ...accountFixture("accounts-credit"), number }, conn);
+      assert.equal(account.credit?.holderLastFour, expected);
+    });
+  }
+
+  it("ignores Pluggy's additional-card list, which names cards wrongly both ways", () => {
+    const creditWire = accountFixture("accounts-credit");
+    assert.ok(creditWire.creditData);
+    const withList = { ...creditWire, number: "1111", creditData: { ...creditWire.creditData, additionalCards: [{ number: "2222" }] } } as WireAccount;
+    assert.deepEqual(toAccount(withList, conn), toAccount({ ...creditWire, number: "1111" }, conn));
+  });
+
+  it("keeps a bank account's credit details null whatever its number", () => {
+    assert.equal(toAccount({ ...bankWire, number: "1111" }, conn).credit, null);
   });
 
   it("keeps credit details null when Pluggy omits them", () => {
@@ -149,6 +176,7 @@ describe("toAccount", () => {
       balanceCloseDate: null,
       balanceDueDate: null,
       brand: "MASTERCARD",
+      holderLastFour: "0000",
     });
   });
 

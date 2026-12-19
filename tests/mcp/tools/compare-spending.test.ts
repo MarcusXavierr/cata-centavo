@@ -45,6 +45,7 @@ function depsWith(options: DepsOptions = {}): Deps {
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map([["conn-1", "2026-11-30"]]),
+    cardsSeen: () => [],
   };
   const source = fakeSource({ accounts: { "conn-1": accounts } });
   const clock = options.clock ?? { now: () => new Date("2026-12-14T15:00:00.000Z") };
@@ -438,5 +439,12 @@ describe("compareSpending reports the subcategory lower bound per period", () =>
   it("explains that each range carries saved while the groups and change compare spending only", () => {
     assert.match(COMPARE_SPENDING_DESCRIPTION, /Each range also carries `saved`/u);
     assert.match(COMPARE_SPENDING_DESCRIPTION, /groups and `change` compare spending only/u);
+  });
+});
+
+describe("compareSpending by card", () => {
+  it("says it compares card by card with summarizeTransactions' keys", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /`groupBy: "card"` compares card by card, with the same keys as `summarizeTransactions`/u);
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /`cardLastFour`/u);
   });
 });

@@ -56,6 +56,7 @@ function recordingStore(rows: readonly ReturnType<typeof tx>[] = []): StoreFixtu
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: (accountIds) => new Map(accountIds.map((accountId) => [connectionFor(accountId), "2026-06-30"])),
+    cardsSeen: () => [],
     rememberOwner: () => undefined,
   };
   return { store, filters };
@@ -114,6 +115,7 @@ function depsWith(options: DependencyOptions = {}): ToolDeps & { readonly filter
     byIds: (ids) => fixture.store.byIds(ids),
     cardRows: (accountId) => fixture.store.cardRows(accountId),
     dataThrough: (accountIds, today) => fixture.store.dataThrough(accountIds, today),
+    cardsSeen: () => [],
   };
   const clock = options.clock ?? { now: () => new Date("2026-07-01T12:00:00.000Z") };
   return { source, reader, writer: source.writer, clock, log: fakeLogger(), filters: fixture.filters };
@@ -1004,5 +1006,19 @@ describe("the group descriptions", () => {
 
   it("listTransactions says group lists what the saved match catches", () => {
     assert.match(LIST_TRANSACTIONS_DESCRIPTION, /`group` takes the name of a saved spending group and lists the rows its saved `match` catches\. It cannot be combined with `match`\./u);
+  });
+});
+
+describe("the card descriptions", () => {
+  it("explains grouping and filtering by card in summarizeTransactions and listTransactions, never with the old tool name", () => {
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /grouped by category, subcategory, month, merchant, counterparty, account or card/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /`groupBy: "card"` gives one group per card/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /`holder: true`/u);
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /`listCards`/u);
+    for (const description of [SUMMARIZE_TRANSACTIONS_DESCRIPTION, LIST_TRANSACTIONS_DESCRIPTION]) {
+      assert.match(description, /`cardLastFour`/u);
+      assert.match(description, /`cardId`/u);
+      assert.doesNotMatch(description, new RegExp(["get", "Transactions\\b"].join(""), "u"));
+    }
   });
 });

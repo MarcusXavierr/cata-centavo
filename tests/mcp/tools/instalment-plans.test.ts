@@ -68,6 +68,7 @@ function readerFixture(
         return rowsByAccount[accountId] ?? [];
       },
       dataThrough: () => dataThrough,
+      cardsSeen: () => [],
     },
   };
 }
@@ -119,13 +120,13 @@ function setup(): {
     connectionId: "conn-a",
     type: "CREDIT",
     subtype: "CREDIT_CARD",
-    credit: { limitCents: 100_000, availableLimitCents: 90_000, balanceCloseDate: null, balanceDueDate: new Date("2026-07-15T03:00:00.000Z"), brand: "Synthetic" },
+    credit: { limitCents: 100_000, availableLimitCents: 90_000, balanceCloseDate: null, balanceDueDate: new Date("2026-07-15T03:00:00.000Z"), brand: "Synthetic", holderLastFour: null },
   });
   const cardB = account("card-b", {
     connectionId: "conn-b",
     type: "CREDIT",
     subtype: "CREDIT_CARD",
-    credit: { limitCents: 100_000, availableLimitCents: 90_000, balanceCloseDate: null, balanceDueDate: new Date("2026-07-15T03:00:00.000Z"), brand: "Synthetic" },
+    credit: { limitCents: 100_000, availableLimitCents: 90_000, balanceCloseDate: null, balanceDueDate: new Date("2026-07-15T03:00:00.000Z"), brand: "Synthetic", holderLastFour: null },
   });
   const bankAccount = account("bank-a", { connectionId: "conn-a" });
   const cards = [cardA, cardB];
@@ -322,6 +323,7 @@ describe("listInstalmentPlans serialization and totals", () => {
         balanceCloseDate: null,
         balanceDueDate: null,
         brand: "Synthetic",
+        holderLastFour: null,
       },
     });
     const source = fakeSource({
@@ -351,6 +353,7 @@ describe("listInstalmentPlans serialization and totals", () => {
         balanceCloseDate: null,
         balanceDueDate: new Date("2026-07-15T03:00:00.000Z"),
         brand: "Synthetic",
+        holderLastFour: null,
       },
     });
     const source = fakeSource({

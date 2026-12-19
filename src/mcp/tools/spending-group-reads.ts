@@ -9,33 +9,44 @@ import type { Account } from "../../core/account.ts";
 import { aggregate, type Aggregate, type CountedTransaction } from "../../core/aggregate.ts";
 import type { PreviewMonth } from "../../core/calendar.ts";
 import type { SpendingGroupStore, StoredSpendingGroup } from "../../core/contracts.ts";
-import { spendingGroupNameKey } from "../../core/spending-groups.ts";
+import { nameKey } from "../../core/name-key.ts";
 import { normalizeMatch, type RawTransactionMatch, type TransactionMatch } from "../../core/transaction-match.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
 import { matchInput } from "./match-input.ts";
 import { CARDS_BY, readSpendingPeriod, type CardsBy } from "./spending-period.ts";
-import { unknownMatchAccount } from "./transaction-guards.ts";
+import { unknownMatchAccount, unknownMatchCard, type KnownCards } from "./transaction-guards.ts";
 
 export type SavedMatch =
   | { readonly ok: true; readonly match: TransactionMatch }
   | { readonly ok: false; readonly problem: string };
 
+/** What a saved match is checked against: the connected accounts when loaded (`null` skips them), and the saved cards. */
+export type MatchContext = { readonly accounts: readonly Account[] | null; readonly cards: KnownCards };
+
 /**
- * A stored match checked against today's grammar and regex policy, and, when
- * `accounts` is given, against the connected accounts (ADR-0019). The stored
- * JSON is data: nothing about it is trusted because it was valid when saved.
+ * A stored match checked against today's grammar and regex policy, the
+ * user's saved cards (ADR-0023) and, when `accounts` is given, the connected
+ * accounts (ADR-0019). The stored JSON is data: nothing about it is trusted
+ * because it was valid when saved.
  */
-export function savedMatch(stored: Pick<StoredSpendingGroup, "matchJson">, accounts: readonly Account[] | null): SavedMatch {
+export function savedMatch(stored: Pick<StoredSpendingGroup, "matchJson">, context: MatchContext): SavedMatch {
   const parsed = matchInput.safeParse(JSON.parse(stored.matchJson));
   if (!parsed.success) {
     return { ok: false, problem: issueProblem(parsed.error) };
   }
   const match = normalizeMatch(parsed.data);
-  const unknown = unknownMatchAccount(match, accounts ?? []);
-  if (accounts !== null && unknown !== null) {
+  const unknown = unknownAccountOf(match, context.accounts) ?? unknownMatchCard(match, context.cards);
+  if (unknown !== null) {
     return { ok: false, problem: unknown };
   }
   return { ok: true, match };
+}
+
+function unknownAccountOf(match: TransactionMatch, accounts: readonly Account[] | null): string | null {
+  if (accounts === null) {
+    return null;
+  }
+  return unknownMatchAccount(match, accounts);
 }
 
 /** The first issue as `match.<path> <message>`, the words the tools use when they refuse a `match`. */
@@ -87,18 +98,19 @@ export type GroupFilter<Input> = { readonly ok: true; readonly input: Input } | 
 /**
  * Replaces `group` with the saved group's match, and makes card purchases
  * count by purchase date unless `cardsBy` was passed, so a group's total is
- * the one its status reports (ADR-0019). The connected accounts are checked
+ * the one its status reports (ADR-0019). A card the match names that is no
+ * longer saved refuses the group by name; the connected accounts are checked
  * afterwards by the guards every match goes through. A tool without
  * `cardsBy` never reads the default it gets.
  */
-export function resolveGroupFilter<Input extends GroupFilterInput>(store: SpendingGroupStore | null | undefined, input: Input): GroupFilter<Input> {
+export function resolveGroupFilter<Input extends GroupFilterInput>(store: SpendingGroupStore | null | undefined, cards: KnownCards, input: Input): GroupFilter<Input> {
   if (input.group === undefined) {
     return { ok: true, input };
   }
   if (input.match !== undefined) {
     return { ok: false, message: "Pass either `group` or `match`, not both." };
   }
-  const found = findGroup(store, input.group);
+  const found = findGroup(store, cards, input.group);
   if (!found.ok) {
     return found;
   }
@@ -107,15 +119,15 @@ export function resolveGroupFilter<Input extends GroupFilterInput>(store: Spendi
 
 type FoundGroup = { readonly ok: true; readonly match: TransactionMatch } | { readonly ok: false; readonly message: string };
 
-function findGroup(store: SpendingGroupStore | null | undefined, name: string): FoundGroup {
+function findGroup(store: SpendingGroupStore | null | undefined, cards: KnownCards, name: string): FoundGroup {
   if (store === null || store === undefined) {
     return { ok: false, message: "Spending group storage is unavailable." };
   }
-  const stored = store.byNameKey(spendingGroupNameKey(name));
+  const stored = store.byNameKey(nameKey(name));
   if (stored === null) {
     return { ok: false, message: unknownGroup(store, name) };
   }
-  const saved = savedMatch(stored, null);
+  const saved = savedMatch(stored, { accounts: null, cards });
   if (!saved.ok) {
     return { ok: false, message: `Spending group "${stored.name}" cannot be used: ${saved.problem}. Fix it with updateSpendingGroup.` };
   }

@@ -35,9 +35,11 @@ function recordingDeps(): Recording {
     },
     cardRows: () => [],
     dataThrough: () => new Map(),
+    cardsSeen: () => [],
   };
   const source = fakeSource({ connections: [connection("conn-1")], accounts: { "conn-1": [account("acc-1")] } });
-  return { source, reader, writer: source.writer, clock: { now: () => new Date("2026-12-20T15:00:00.000Z") }, log: fakeLogger(), filters, loads: () => loads };
+  const namedCards = source.namedCards ?? null;
+  return { source, reader, writer: source.writer, namedCards, clock: { now: () => new Date("2026-12-20T15:00:00.000Z") }, log: fakeLogger(), filters, loads: () => loads };
 }
 
 const MONTH = { startDate: "2026-11-01", endDate: "2026-11-30" };
@@ -73,6 +75,9 @@ const REFUSALS: readonly { readonly name: string; readonly match: unknown; reado
   { name: "text that normalizes to nothing", match: { any: [{ text: "LTDA" }] }, expected: "match.any.0.text must contain a word once accents, case and legal suffixes like LTDA are set aside." },
   { name: "an empty amount", match: { any: [{ amount: {} }] }, expected: "match.any.0.amount must have minAmountCents, maxAmountCents or both." },
   { name: "an inverted amount", match: { any: [{ amount: { minAmountCents: 10, maxAmountCents: 5 } }] }, expected: "match.any.0.amount must not have minAmountCents above maxAmountCents." },
+  { name: "a five-digit card number", match: { any: [{ cardLastFour: "12345" }] }, expected: 'match.any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number.' },
+  { name: "a card number with a letter", match: { any: [{ cardLastFour: "12a4" }] }, expected: 'match.any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number.' },
+  { name: "a malformed card id", match: { any: [{ cardId: "grp_0123456789ab" }] }, expected: "match.any.0.cardId must be a card id like card_0123456789ab, as listCards shows it." },
   { name: "an empty rule", match: { any: [{}] }, expected: "match.any.0 must have at least one condition." },
   { name: "an unknown condition", match: { any: [{ regexp: "x" }] }, expected: 'match.any.0 Unrecognized key: "regexp".' },
   { name: "no rules", match: { any: [] }, expected: "match.any Too small: expected array to have >=1 items." },
@@ -106,6 +111,26 @@ for (const tool of TOOLS) {
       assert.equal(textOf(result), "Invalid transaction filters: match.exclude.1.accountId is not one of the connected accounts.");
       assert.equal(deps.loads(), 1);
       assert.deepEqual(deps.filters, []);
+    });
+
+    for (const { kind, value } of [{ kind: "card", value: "Cartão da Ana" }, { kind: "cardId", value: "card_0123456789ab" }]) {
+      it(`refuses a ${kind} no saved card has, after loading and before any query`, async () => {
+        const deps = recordingDeps();
+        const result = await tool.call(deps, { any: [{ regex: "ifood" }, { [kind]: value }] });
+        assert.equal(result.isError, true);
+        assert.equal(textOf(result), `Invalid transaction filters: match.any.1.${kind} is not a named card; listCards shows them.`);
+        assert.equal(deps.loads(), 1);
+        assert.deepEqual(deps.filters, []);
+      });
+    }
+
+    it("passes a saved card, by name and by id, through to the query", async () => {
+      const deps = recordingDeps();
+      const saved = deps.namedCards?.insert({ name: "Cartão da Ana", nameKey: "cartao da ana", type: "adicional", members: [{ accountId: "acc-1", lastFour: "2222" }] });
+      assert.ok(saved !== undefined);
+      const result = await tool.call(deps, { any: [{ card: "CARTÃO DA ANA" }, { cardId: saved.id }] });
+      assert.notEqual(result.isError, true, textOf(result));
+      assert.deepEqual(deps.filters[0]?.match, { any: [{ card: "cartao da ana" }, { cardId: saved.id }] });
     });
 
     it("passes a known account through to the query", async () => {

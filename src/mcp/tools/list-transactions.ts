@@ -12,7 +12,7 @@ import { readSubcategoryGaps } from "./subcategory-gaps.ts";
 import { MATCH_DESCRIPTION } from "./match-input.ts";
 import { resolveGroupFilter } from "./spending-group-reads.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
-import { matchAccountRefusal } from "./transaction-guards.ts";
+import { knownCardsOf, matchRefusal } from "./transaction-guards.ts";
 import { listTransactionsInput, toTransactionFilter, validationMessage, type ListTransactionsInput } from "./transaction-input.ts";
 
 export const LIST_TRANSACTIONS_DESCRIPTION = `Lists individual transactions over a date range with a bounded page size. To know how much went to or came from something, use summarizeTransactions instead of adding up these rows.
@@ -42,7 +42,7 @@ export async function handleListTransactions(deps: ToolDeps, input: unknown): Pr
   if (!parsed.success) {
     return finishToolError(deps.log, startedAt, validationMessage(parsed.error), { outcome: "invalid-input" });
   }
-  const grouped = resolveGroupFilter(deps.spendingGroups, parsed.data);
+  const grouped = resolveGroupFilter(deps.spendingGroups, knownCardsOf(deps.namedCards), parsed.data);
   if (!grouped.ok) {
     return finishToolError(deps.log, startedAt, grouped.message, { outcome: "invalid-input" });
   }
@@ -72,9 +72,9 @@ async function executeListTransactions(options: ExecuteListOptions): Promise<Cal
   }
   try {
     const loaded = await reader.load(deps.source.connections);
-    const accountRefusal = matchAccountRefusal(input.match, loaded.accounts);
-    if (accountRefusal !== null) {
-      return finishToolError(log, startedAt, accountRefusal, { outcome: "invalid-input" });
+    const refusal = matchRefusal(input.match, loaded.accounts, knownCardsOf(deps.namedCards));
+    if (refusal !== null) {
+      return finishToolError(log, startedAt, refusal, { outcome: "invalid-input" });
     }
     const filter = toTransactionFilter(input, loaded.accounts);
     const after = cursorPosition(input.cursor, filter);

@@ -45,6 +45,7 @@ describe("MCP server", () => {
         assert.match(instructions ?? "", /getSpendingGroupsStatus/u);
         assert.match(instructions ?? "", /`saved`/u);
         assert.match(instructions ?? "", /previewSpendingGroup/u);
+        assert.match(instructions ?? "", /`listCards`.*`saveCard`/u);
         assert.doesNotMatch(instructions ?? "", new RegExp(["get", "Transactions\\b"].join(""), "u"));
         assert.ok((instructions ?? "").split(/\s+/u).length <= 250, String((instructions ?? "").split(/\s+/u).length));
       } finally {
@@ -94,15 +95,19 @@ describe("MCP server", () => {
       "deleteSpendingGroup",
       "listSpendingGroups",
       "getSpendingGroupsStatus",
+      "saveCard",
+      "updateCard",
+      "deleteCard",
+      "listCards",
     ]);
     for (const name of ["summarizeTransactions", "listTransactions"]) {
       const properties = result.tools.find((tool) => tool.name === name)?.inputSchema.properties as Record<string, { type?: string }> | undefined;
       assert.equal(properties?.["search"]?.type, "string", name);
     }
     const getProperties = result.tools.find((tool) => tool.name === "summarizeTransactions")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
-    assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory"]);
+    assert.deepEqual(getProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory", "card"]);
     const compareProperties = result.tools.find((tool) => tool.name === "compareSpending")?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
-    assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory"]);
+    assert.deepEqual(compareProperties?.["groupBy"]?.enum, ["category", "month", "merchant", "counterparty", "account", "subcategory", "card"]);
     assert.deepEqual(getProperties?.["cardsBy"]?.enum, ["bill", "date"]);
     assert.deepEqual(compareProperties?.["cardsBy"]?.enum, ["bill", "date"]);
 

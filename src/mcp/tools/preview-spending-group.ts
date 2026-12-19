@@ -15,7 +15,7 @@ import { MATCH_DESCRIPTION, matchInput } from "./match-input.ts";
 import { formatPreview, type PreviewMonthTotal } from "./preview-spending-group-format.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { CARDS_BY, cardsByInput, loadCycles, readSpendingPeriod, withBillPayments } from "./spending-period.ts";
-import { messageOf, spendingGuards } from "./transaction-guards.ts";
+import { knownCardsOf, messageOf, spendingGuards } from "./transaction-guards.ts";
 import { toTransactionFilter, validationMessage } from "./transaction-input.ts";
 
 export const PREVIEW_SPENDING_GROUP_DESCRIPTION = `Shows what a \`match\` catches month by month, which rule caught what, and the rows it leaves out, before you rely on it or save it.
@@ -88,7 +88,7 @@ function prepare(deps: ToolDeps, rawInput: unknown, startedAt: number): Prepared
 async function execute(deps: ToolDeps, prepared: Extract<Prepared, { ok: true }>, startedAt: number): Promise<CallToolResult> {
   const { input, reader, log } = prepared;
   const loaded = await reader.load(prepared.source.connections);
-  const guards = spendingGuards(log, startedAt, loaded, input.match);
+  const guards = spendingGuards(log, startedAt, loaded, { match: input.match, cards: knownCardsOf(deps.namedCards) });
   if (!guards.ok) {
     return guards.result;
   }

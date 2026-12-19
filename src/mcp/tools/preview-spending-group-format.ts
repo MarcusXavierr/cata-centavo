@@ -43,7 +43,7 @@ export function formatPreview(options: PreviewPayloadOptions): unknown {
 
 function formatMonth(month: PreviewMonthTotal, accounts: readonly Account[]): unknown {
   const group = month.group ?? emptyMonth(month.month);
-  const formatted = formatGroup(group, GROUP_BY.month, accounts) as Readonly<Record<string, unknown>>;
+  const formatted = formatGroup(group, GROUP_BY.month, { accounts, namedCards: [] }) as Readonly<Record<string, unknown>>;
   if (!month.partial) {
     return formatted;
   }

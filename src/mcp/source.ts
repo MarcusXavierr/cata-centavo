@@ -1,4 +1,4 @@
-import type { Bank, BankFailure, CategoryWriter, ClosingDayStore, SpendingGroupStore } from "../core/contracts.ts";
+import type { Bank, BankFailure, CategoryWriter, ClosingDayStore, NamedCardStore, SpendingGroupStore } from "../core/contracts.ts";
 import type { TransactionReader } from "../core/transactions.ts";
 
 /** The configured bank source, or the configuration problems that prevent it. */
@@ -12,6 +12,7 @@ export type Source =
       readonly writer: CategoryWriter;
       readonly closingDays?: ClosingDayStore;
       readonly spendingGroups?: SpendingGroupStore;
+      readonly namedCards?: NamedCardStore;
     }
 
   | {
