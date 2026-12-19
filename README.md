@@ -141,6 +141,12 @@ Groups count card purchases by purchase date, not by bill: a delivery on 3 Decem
 
 A bank that has gone stale is never estimated. The projection is built from the banks that are up to date, and when a stale one holds rows of the group in the last seven months it is marked `incomplete`, naming that bank. A saved match that today's rules refuse, or that names an account you disconnected, shows up with a `problem` instead of numbers, and the other groups are unaffected.
 
+## Cards
+
+`groupBy: "card"` splits spending by card: one group per card number on each card account, plus a "sem cartão" group per account for rows with no card number, such as bill payments. The holder's own card is marked `titular` without any setup, because its last four digits match the account number Pluggy sends.
+
+Pluggy can't tell you whose the other cards are, so you name them once: "Cartão da Ana", `adicional`, covering the numbers it has had. From then on that card is one group under its name, and `match` takes `{ "card": "Cartão da Ana" }` or its id from `listCards`, in any tool and in a saved spending group. When the card gets a new number, add it to the card and every group that uses it picks it up. Names live in `data.db`, next to the spending groups.
+
 ## What it cannot see
 
 - Pluggy leaves somewhere between a fifth and a half of the rows each month without a subcategory, and categories learned from your own CNPJs stay at the group level. A total for one subcategory is therefore a floor, not the full figure.
@@ -154,6 +160,7 @@ A bank that has gone stale is never estimated. The projection is built from the 
 - `listRecurringPayments` only counts a charge that repeats at the same exact amount. Bills that change every month, like electricity, or a salary that moves around, are not listed. A new price also has to show up twice before it counts as a price change; one charge at a new amount looks like a one-off.
 - An investment position tells you what it is worth now. How it got there comes from `listInvestmentTransactions`, except for stocks and treasury bonds: Pluggy sends no history for them, so they come back named as having no history from the bank, not as zero. Pluggy returns fields that look like cost and profit, but they are not defined the same way across position types, so publishing one as a return would give a precise-looking wrong answer. `getInvestments` also leaves currencies apart: no conversion, and no total across them.
 - Pluggy sent no merchant identity on any transaction measured in December 2026, so a transaction's `merchant` (registered name, CNPJ, CNAE) only shows up if that changes. The bank's raw description matched the normal description on every row, so `descriptionRaw` rarely appears either: it is shown only when the two differ.
+- Pluggy doesn't say whose a card is, or whether a card that isn't the holder's is an additional physical card or a virtual one. Its list of additional cards is wrong both ways, so it isn't used. Name the card with `saveCard`; a reissued card can join the same name. A bank that sends no card numbers puts all of that account's spending in "sem cartão".
 - A loan says how much the next instalment is, but not when it falls due. The bank sends no such date, so `getLoans` gives the contract's end date and the next amount rather than a date it worked out itself. A CET of zero means the bank did not report one, and it comes back as unknown, not as free credit. Loans are also left out of `getBalance` for now.
 
 ## Tools
@@ -164,12 +171,12 @@ A bank that has gone stale is never estimated. The projection is built from the 
 - `getBalanceByAccount`: the current figures and details for one account.
 
 **Spending**
-- `summarizeTransactions`: totals spending and income over a date range, grouped by category, subcategory, month, merchant, counterparty or account. Every group reports what was spent and received in it.
+- `summarizeTransactions`: totals spending and income over a date range, grouped by category, subcategory, month, merchant, counterparty, account or card. Every group reports what was spent and received in it.
 - `compareSpending`: what changed between two periods, group by group: spending in each, the difference, which merchants are new or gone, and the days each period covers.
 - `listTransactions`: individual transactions over a date range, paged.
 - Both take an optional `search`: part of a description (accents and case don't matter) or a CPF/CNPJ.
 - `summarizeTransactions` and `compareSpending` count credit card purchases by bill: a bill closing on the 16th or later counts in its closing month, and one closing earlier counts in the month before, so the bill from 9 November to 8 December is November's. This applies to whole calendar months; `cardsBy: "date"` counts cards by purchase date instead.
-- `summarizeTransactions`, `compareSpending` and `listTransactions` also take `match`, for totals one filter cannot express: rules OR-ed together, the conditions inside a rule AND-ed (category, CPF/CNPJ, CNPJ root, text, regex, account, payment method, MCC, amount range), and rules that exclude. Delivery, say, is the delivery subcategory plus iFood and Rappi, minus iFood Mercado.
+- `summarizeTransactions`, `compareSpending` and `listTransactions` also take `match`, for totals one filter cannot express: rules OR-ed together, the conditions inside a rule AND-ed (category, CPF/CNPJ, CNPJ root, text, regex, account, payment method, MCC, amount range, a card's last four, a named card by name or id), and rules that exclude. Delivery, say, is the delivery subcategory plus iFood and Rappi, minus iFood Mercado.
 - `previewSpendingGroup`: what a `match` catches in each of the last six months and the current one, which rule caught what, and the rows it left out or nearly caught. Its months equal `summarizeTransactions` for the same month, but it counts card purchases by purchase date unless told otherwise.
 - `getTransactionDetails`: full details for a bounded set of transaction ids, including the last four digits of the card a purchase was made with, and the merchant's registered name, CNPJ and CNAE when Pluggy sends them.
 
@@ -180,6 +187,10 @@ A bank that has gone stale is never estimated. The projection is built from the 
 - `listSpendingGroups`: every saved group with its match and limit, without reading any transaction.
 - `getSpendingGroupsStatus`: where every group stands this month (or a past one): spent against the limit, earlier months by the same day, and a projection for the month's end.
 - `summarizeTransactions`, `listTransactions` and `compareSpending` take `group` with a group's name, in place of `match`.
+- `saveCard`: names a card (whose it is, and whether it is `titular`, `adicional` or `virtual`) over one or more card numbers.
+- `updateCard`: renames a card or changes its type or numbers. A rename also updates the spending groups that use the old name.
+- `deleteCard`: drops a card's name. No transaction is touched; the groups that used it are listed and show a `problem` until updated.
+- `listCards`: the named cards, and every card number seen on your card accounts, with how often and when it was used.
 - `listRecurringPayments`: subscriptions, fixed bills and regular income found in the cached transactions, with each one's cadence, typical amount, the old price when it went up, and the date the next charge is due.
 
 **Credit cards**
