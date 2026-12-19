@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **Account holder** — `getAccounts` and `getBalanceByAccount` say whether each account is personal (`person`, PF) or a company's (`company`, PJ).
+  - Read from the connection's identity, so cards get their connection's holder
+  - Left out when the bank publishes no identity or the request fails
+  - Nothing new stored, ADR-0022
+
 ## 0.5.0: 2026-12-17
 
 ### Breaking Changes
