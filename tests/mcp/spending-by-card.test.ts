@@ -23,7 +23,7 @@ function cardAccount(id: string, credit: Account["credit"]): Account {
   return account(id, { institution: "Banco Teste", name: `Cartão ${id}`, type: "CREDIT", subtype: "CREDIT_CARD", credit });
 }
 
-const CARD_A = cardAccount("card-a", { limitCents: 500_000, availableLimitCents: 400_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa" });
+const CARD_A = cardAccount("card-a", { limitCents: 500_000, availableLimitCents: 400_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa", holderLastFour: "1111" });
 const CARD_B = cardAccount("card-b", null);
 const CHECKING = account("chk", { institution: "Banco Teste", name: "Conta" });
 

@@ -123,7 +123,7 @@ function cardMetadataDetails(metadata: CardMetadata): CardDetails {
 }
 
 /** Only the last four digits are ever kept, even if Pluggy one day sends the whole number. */
-function lastFourDigits(value: string | undefined): string | null {
+export function lastFourDigits(value: string | null | undefined): string | null {
   return toDigits(value)?.slice(-4) ?? null;
 }
 

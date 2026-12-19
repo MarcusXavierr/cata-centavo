@@ -92,6 +92,7 @@ export const ACCOUNT = z.object({
   marketingName: z.string().nullish(),
   balance: z.number(),
   currencyCode: z.string(),
+  number: z.string().nullish(),
   creditData: z
     .object({
       brand: z.string().nullish(),

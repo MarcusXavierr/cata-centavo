@@ -54,6 +54,17 @@ function accountBody(id: string, itemId = ID): unknown {
   };
 }
 
+/** Answers auth, the item and a one-page `/accounts` with `results`. */
+function accountsResponse(request: { url: string }, results: readonly unknown[]): Response {
+  if (isAuth(request)) {
+    return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
+  }
+  if (new URL(request.url).pathname === "/items/" + ID) {
+    return json(itemBody(ID));
+  }
+  return json(accountPage(1, 1, results));
+}
+
 function accountPage(page: number, totalPages: number, results: readonly unknown[]): unknown {
   return { total: results.length * totalPages, totalPages, page, results };
 }
@@ -492,6 +503,20 @@ describe("createPluggyClient", () => {
       accountRequests.map((request) => new URL(request.url).searchParams.get("pageSize")),
       ["500", "500"],
     );
+  });
+
+  it("keeps only the last four of a card account's number, as the holder's card", async () => {
+    const card = { ...(accountBody("card-1") as Record<string, unknown>), type: "CREDIT", subtype: "CREDIT_CARD", number: "0009876-5678", creditData: { brand: "VISA" } };
+    const { client } = harness((request) => accountsResponse(request, [card]));
+    const [account] = await client.getAccounts(ID);
+    assert.equal(account?.credit?.holderLastFour, "5678");
+    assert.doesNotMatch(JSON.stringify(account), /9876/u);
+  });
+
+  it("fails the page when an account number is not a string", async () => {
+    const card = { ...(accountBody("card-1") as Record<string, unknown>), number: 42 };
+    const { client } = harness((request) => accountsResponse(request, [card]));
+    await assert.rejects(client.getAccounts(ID), ResponseShapeError);
   });
 
   it("asks for the item as well as the accounts", async () => {
