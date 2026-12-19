@@ -6,7 +6,6 @@ import { aggregate, GROUP_BY, type GroupBy } from "../../core/aggregate.ts";
 import type { Account } from "../../core/account.ts";
 import { todayIn } from "../../core/date.ts";
 
-import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { cardsByInput, loadCycles, readSpendingPeriod, type SpendingPeriod } from "./spending-period.ts";
 import { MATCH_DESCRIPTION, MATCH_USE_WHEN } from "./match-input.ts";
@@ -94,7 +93,7 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
     }
 
     const today = todayIn(deps.clock);
-    const period = await readPeriod({ source: deps.source, reader, input, accounts: loaded.accounts, closingDays: deps.closingDays, today });
+    const period = await readPeriod({ reader, input, accounts: loaded.accounts, closingDays: deps.closingDays, today });
     const response = formatResponse({
       result: aggregate(period.rows, today, groupByOf(input)),
       groupBy: groupByOf(input),
@@ -114,7 +113,6 @@ async function executeSummarizeTransactions(options: ExecuteOptions): Promise<Ca
 }
 
 type ReadPeriodOptions = {
-  readonly source: Extract<Source, { readonly ok: true }>;
   readonly reader: NonNullable<ToolDeps["reader"]>;
   readonly input: SummarizeTransactionsInput;
   readonly accounts: readonly Account[];
@@ -122,10 +120,10 @@ type ReadPeriodOptions = {
   readonly today: string;
 };
 
-/** The range's rows, with the card bills fetched first when bill mode can use them. */
+/** The range's rows, with the cards' cached bills read first when bill mode can use them. */
 async function readPeriod(options: ReadPeriodOptions): Promise<SpendingPeriod> {
-  const { source, reader, input, accounts, closingDays, today } = options;
-  const cycles = await loadCycles({ cardsBy: input.cardsBy, ranges: [input], input, accounts, bank: source.bank, closingDays });
+  const { reader, input, accounts, closingDays, today } = options;
+  const cycles = loadCycles({ cardsBy: input.cardsBy, ranges: [input], input, accounts, reader, closingDays });
   return readSpendingPeriod({ reader, input, accounts, cycles, today, groupBy: input.groupBy });
 }
 

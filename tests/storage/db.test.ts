@@ -159,7 +159,9 @@ describe("the cache schema", () => {
     const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
 
     // "transaction_sync" sorts before "transactions": _ is 0x5F, s is 0x73.
-    assert.deepEqual(tableNames(db), ["category_ancestors", "category_rollup", "mcc_categories", "transaction_sync", "transactions"]);
+    assert.deepEqual(tableNames(db), [
+      "bill_payments", "bill_sync", "bills", "category_ancestors", "category_rollup", "mcc_categories", "transaction_sync", "transactions",
+    ]);
 
     assert.equal(userVersion(db), targetVersion(CACHE_MIGRATIONS));
     db.close();

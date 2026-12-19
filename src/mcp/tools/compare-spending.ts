@@ -135,7 +135,7 @@ type ReadPeriodsOptions = {
 async function readPeriods(options: ReadPeriodsOptions): Promise<{ readonly periodA: SpendingPeriod; readonly periodB: SpendingPeriod }> {
   const { deps, prepared, accounts, today, groupBy } = options;
   const { periodA, periodB, cardsBy, ...filters } = prepared.input;
-  const cycles = await loadCycles({ cardsBy, ranges: [periodA, periodB], input: filters, accounts, bank: prepared.source.bank, closingDays: deps.closingDays });
+  const cycles = loadCycles({ cardsBy, ranges: [periodA, periodB], input: filters, accounts, reader: prepared.reader, closingDays: deps.closingDays });
   const readPeriod = (period: CompareSpendingInput["periodA"]): SpendingPeriod => readSpendingPeriod({ reader: prepared.reader, input: { ...filters, ...period }, accounts, cycles, today, groupBy });
   return { periodA: readPeriod(periodA), periodB: readPeriod(periodB) };
 }

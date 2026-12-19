@@ -6,7 +6,7 @@ import { ACTIVE_LOAN, loanRow, OVERDRAFT, SETTLED_LOAN } from "../fakes/pluggy-l
 import { IDENTITY_SECRETS, identityBody } from "../fakes/pluggy-identity.ts";
 import { IDENTITY, toOwnerIdentity } from "../../src/pluggy/identity.ts";
 import { LOAN_PAGE } from "../../src/pluggy/loan-wire.ts";
-import { CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
+import { BILL, CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
 
 function consentFixture(): unknown {
   return JSON.parse(readFileSync(new URL("../fixtures/consent.json", import.meta.url), "utf8"));
@@ -267,4 +267,28 @@ test("the loan page rejects a contract missing a required field", () => {
   const withoutDueDate = Object.fromEntries(Object.entries(ACTIVE_LOAN).filter(([key]) => key !== "dueDate"));
 
   assert.throws(() => LOAN_PAGE.parse({ total: 1, totalPages: 1, page: 1, results: [withoutDueDate] }), /dueDate/u);
+});
+
+function billBody(payments: readonly unknown[], financeCharges: readonly unknown[] = []): unknown {
+  return { id: "bill-1", dueDate: "2026-12-10T03:00:00.000Z", totalAmount: 300, financeCharges, payments };
+}
+
+test("a bill's payment keeps the id, date and mode the bill-payment rule reads", () => {
+  const parsed = BILL.parse(billBody([
+    { id: "pay-1", amount: 120.5, currencyCode: "BRL", paymentDate: "2026-11-22T03:00:00.000Z", paymentMode: "BANK_SLIP", valueType: "OTHER" },
+  ]));
+
+  assert.deepEqual(parsed.payments, [{ id: "pay-1", amount: 120.5, paymentDate: "2026-11-22T03:00:00.000Z", paymentMode: "BANK_SLIP" }]);
+});
+
+test("a bill's payment parses with its id, date and mode absent or null", () => {
+  assert.doesNotThrow(() => BILL.parse(billBody([{ amount: 10 }, { amount: 5, id: null, paymentDate: null, paymentMode: null }])));
+});
+
+test("a bill's payment with a date that is not text refuses the page", () => {
+  assert.throws(() => BILL.parse(billBody([{ id: "pay-1", amount: 10, paymentDate: 42 }])), /paymentDate/u);
+});
+
+test("a bill's finance charges still parse without an id", () => {
+  assert.doesNotThrow(() => BILL.parse(billBody([], [{ amount: 1.5 }])));
 });

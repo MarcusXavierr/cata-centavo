@@ -143,7 +143,7 @@ describe("a transaction's identity from Pluggy's JSON to the cache", () => {
       stampPreviousCache(paths.cacheDb);
       const { reader, walks, databases } = readerOver(paths);
 
-      assert.equal(databases.db.prepare("PRAGMA main.user_version").get()?.["user_version"], 7);
+      assert.equal(databases.db.prepare("PRAGMA main.user_version").get()?.["user_version"], 8);
       await reader.load([ITEM]);
 
       assert.deepEqual([...walks].sort(), ["acc-bank", "acc-card"]);

@@ -57,6 +57,10 @@ function recordingStore(rows: readonly ReturnType<typeof tx>[] = []): StoreFixtu
     cardRows: () => [],
     dataThrough: (accountIds) => new Map(accountIds.map((accountId) => [connectionFor(accountId), "2026-06-30"])),
     rememberOwner: () => undefined,
+    syncedBillsAt: () => undefined,
+    replaceBills: () => undefined,
+    bills: () => null,
+    billPayments: () => [],
   };
   return { store, filters };
 }
@@ -114,6 +118,8 @@ function depsWith(options: DependencyOptions = {}): ToolDeps & { readonly filter
     byIds: (ids) => fixture.store.byIds(ids),
     cardRows: (accountId) => fixture.store.cardRows(accountId),
     dataThrough: (accountIds, today) => fixture.store.dataThrough(accountIds, today),
+    bills: (accountId) => fixture.store.bills(accountId),
+    billPayments: (filter) => fixture.store.billPayments(filter),
   };
   const clock = options.clock ?? { now: () => new Date("2026-07-01T12:00:00.000Z") };
   return { source, reader, writer: source.writer, clock, log: fakeLogger(), filters: fixture.filters };
@@ -755,24 +761,28 @@ describe("summarizeTransactions counts card spending by bill (#41)", () => {
     assert.equal(payload.spent, "50.00");
   });
 
-  it("counts cards by date on a range that is not whole months, says why, and asks the bank for no bills", async () => {
+  it("counts cards by date on a range that is not whole months, says why, and a second call on the warm cache asks the bank for no bills", async () => {
     const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
     const range = { startDate: "2026-11-10", endDate: "2026-11-20" };
 
     const asked = await cardPayload(deps, range);
+    const warmFrom = deps.bankCalls.length;
     const byDate = await cardPayload(deps, { ...range, cardsBy: "date" });
 
     assert.equal(asked.cardsBy, "date");
     assert.match(asked.cardsByNote ?? "", /whole calendar months/u);
     assert.equal(asked.spent, byDate.spent);
-    assert.deepEqual(deps.bankCalls.filter((call) => call.startsWith("bills:")), []);
+    assert.deepEqual(deps.bankCalls.slice(warmFrom).filter((call) => call.startsWith("bills:")), []);
   });
 
-  it("asks each card for its bills once per call", async () => {
+  it("the walk asks each card for its bills once, and a warm call asks for none", async () => {
     const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
 
     await cardPayload(deps, MONTHS.november);
+    const billCalls = deps.bankCalls.filter((call) => call.startsWith("bills:")).sort();
+    await cardPayload(deps, MONTHS.november);
 
+    assert.deepEqual(billCalls, ["bills:card-1", "bills:card-2"]);
     assert.deepEqual(deps.bankCalls.filter((call) => call.startsWith("bills:")).sort(), ["bills:card-1", "bills:card-2"]);
   });
 
@@ -788,15 +798,13 @@ describe("summarizeTransactions counts card spending by bill (#41)", () => {
     });
   }
 
-  it("fails the whole summary when a card's bills cannot be read, and counts by date without asking", async () => {
-    const deps = cardSpendingDeps(BILL_CYCLE_ROWS);
-    const billsDown = { ...deps, source: { ...deps.source, bank: { ...deps.source.bank, getBills: async () => Promise.reject(new Error("bills endpoint down")) } } };
+  it("still answers in both modes when the cards' bills cannot be read, the transactions being saved without them", async () => {
+    const deps = cardSpendingDeps(BILL_CYCLE_ROWS, "2026-12-20", ["card-1", "card-2"]);
 
-    const byBill = await handleSummarizeTransactions(billsDown, MONTHS.november);
-    const byDate = await cardPayload(billsDown, { ...MONTHS.november, cardsBy: "date" });
+    const byBill = await handleSummarizeTransactions(deps, MONTHS.november);
+    const byDate = await cardPayload(deps, { ...MONTHS.november, cardsBy: "date" });
 
-    assert.equal(byBill.isError, true);
-    assert.match(textOf(byBill), /^Cannot read transactions: bills endpoint down/u);
+    assert.notEqual(byBill.isError, true);
     assert.equal(byDate.spent, "130.00");
   });
 });

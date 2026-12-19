@@ -7,7 +7,8 @@ import type { Bill } from "../../core/bill.ts";
 import type { Logger } from "../../core/contracts.ts";
 import { toDecimal } from "../format.ts";
 import type { Source } from "../source.ts";
-import { executeBillSummary } from "./bill-summary.ts";
+import type { TransactionReader } from "../../core/transactions.ts";
+import { executeBillSummary, refuseUnavailable } from "./bill-summary.ts";
 import {
   configurationProblems,
   finishToolError,
@@ -83,6 +84,11 @@ export async function handleGetBills(deps: ToolDeps, rawInput: unknown): Promise
     );
   }
 
+  if (deps.reader === null) {
+    return finishToolError(deps.log, startedAt, "Transaction reader is unavailable.", { tool: "getBills" });
+  }
+
+  const reader = deps.reader;
   const resolved = await resolveCreditAccount({
     source: deps.source,
     log: deps.log,
@@ -94,9 +100,38 @@ export async function handleGetBills(deps: ToolDeps, rawInput: unknown): Promise
     return resolved.result;
   }
 
-  const bills = await deps.source.bank.getBills(resolved.account);
-  return textResult({ bills: bills.slice(0, parsed.data.limit).map(formatBill) });
+  return readCachedBills({ deps, reader, account: resolved.account, startedAt, limit: parsed.data.limit });
 }
+
+type CachedBillsRead = {
+  readonly deps: ToolDeps;
+  readonly reader: TransactionReader;
+  readonly account: Account;
+  readonly startedAt: number;
+  readonly limit: number;
+};
+
+/**
+ * Refreshes the card's connection, then answers from the bills the walk saved
+ * (ADR-0022). Bills never saved mean the bank refused them, which is not the
+ * same as a bank that publishes none, so they get an error rather than an
+ * empty list.
+ */
+async function readCachedBills(options: CachedBillsRead): Promise<CallToolResult> {
+  const { deps, reader, account, startedAt, limit } = options;
+  const loaded = await reader.load([account.connectionId]);
+  const refusal = refuseUnavailable({ loaded, account, tool: "getBills", log: deps.log, startedAt });
+  if (refusal !== null) {
+    return refusal;
+  }
+  const bills = reader.bills(account.id);
+  if (bills === null) {
+    return finishToolError(deps.log, startedAt, BILLS_UNANSWERED, { tool: "getBills", accountId: account.id });
+  }
+  return textResult({ bills: bills.slice(0, limit).map(formatBill) });
+}
+
+const BILLS_UNANSWERED = "The bank did not answer the bills request for this card. Try again shortly.";
 
 export async function handleGetBillSummary(deps: ToolDeps, rawInput: unknown): Promise<CallToolResult> {
   const startedAt = Date.now();
@@ -134,7 +169,7 @@ export async function handleGetBillSummary(deps: ToolDeps, rawInput: unknown): P
     return resolved.result;
   }
 
-  return executeBillSummary({ deps, source, reader, account: resolved.account, startedAt });
+  return executeBillSummary({ deps, reader, account: resolved.account, startedAt });
 }
 
 type AccountResolution =

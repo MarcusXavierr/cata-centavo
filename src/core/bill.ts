@@ -9,7 +9,8 @@ import { addMonths, nextDayOfMonth } from "./calendar.ts";
  *
  * Charges and payments are summed at the boundary rather than passed through.
  * ADR §16.2 records an unbounded nested array dominating a response; these are
- * the same shape.
+ * the same shape. The payment list is kept as well, because the bill-payment
+ * rule reads it (ADR-0022); the tool output stays summed.
  */
 export type Bill = {
   readonly id: string;
@@ -21,6 +22,28 @@ export type Bill = {
   readonly financeChargesCents: number;
   readonly paymentsCents: number;
   readonly paymentCount: number;
+  /**
+   * The bank's own list of what paid earlier bills. Read by the bill-payment
+   * rule, never printed: the tools show `paymentsCents` and `paymentCount`.
+   */
+  readonly payments: readonly BillPayment[];
+};
+
+/** One payment a bill lists. `date` is the payment's UTC day, like the bill's own dates. */
+export type BillPayment = {
+  readonly id: string | null;
+  readonly amountCents: number;
+  readonly date: string | null;
+  readonly mode: string | null;
+};
+
+/** A cached bill payment with a date, as the bill-payment rule reads it. */
+export type ListedBillPayment = BillPayment & {
+  readonly accountId: string;
+  readonly billId: string;
+  /** The payment's place on its bill, which tells two id-less payments apart. */
+  readonly position: number;
+  readonly date: string;
 };
 
 export const ClosingDateSource = {

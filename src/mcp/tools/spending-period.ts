@@ -5,7 +5,7 @@ import type { CountedTransaction, GroupBy } from "../../core/aggregate.ts";
 import { attributeToBills, type CardCycles, type CardWindow } from "../../core/bill-attribution.ts";
 import { billPaymentWindow, markBillPayments } from "../../core/bill-payment.ts";
 import { isWholeMonthRange } from "../../core/calendar.ts";
-import type { Bank, ClosingDay, ClosingDayStore, TransactionFilter } from "../../core/contracts.ts";
+import type { ClosingDay, ClosingDayStore, TransactionFilter } from "../../core/contracts.ts";
 import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
 import { readSubcategoryGaps } from "./subcategory-gaps.ts";
@@ -40,16 +40,16 @@ export type CycleLoadOptions = {
   readonly ranges: readonly Range[];
   readonly input: Pick<TransactionFilterInput, "accountType" | "accountSubtype">;
   readonly accounts: readonly Account[];
-  readonly bank: Pick<Bank, "getBills">;
+  readonly reader: Pick<TransactionReader, "bills">;
   readonly closingDays: Pick<ClosingDayStore, "list"> | null | undefined;
 };
 
 /**
- * The card cycles a read in bill mode needs, or null in date mode. The bank is
- * asked once per card the filters can reach, and not at all when no range is
- * made of whole months, because none of them could use the answer.
+ * The card cycles a read in bill mode needs, or null in date mode, from the
+ * bills the walk cached for each card the filters can reach (ADR-0022). A card
+ * whose bills were never saved falls back to its stored closing day.
  */
-export async function loadCycles(options: CycleLoadOptions): Promise<readonly CardCycles[] | null> {
+export function loadCycles(options: CycleLoadOptions): readonly CardCycles[] | null {
   if (options.cardsBy === CARDS_BY.date) {
     return null;
   }
@@ -61,10 +61,10 @@ export async function loadCycles(options: CycleLoadOptions): Promise<readonly Ca
     return [];
   }
   const storedClosingDays = options.closingDays?.list() ?? [];
-  return Promise.all(cards.map(async (card) => {
+  return cards.map((card) => {
     const { storedDay, balanceDueDate } = cycleBoundaries(card, storedClosingDays);
-    return { accountId: card.id, bills: await options.bank.getBills(card), storedClosingDay: storedDay, balanceDueDate };
-  }));
+    return { accountId: card.id, bills: options.reader.bills(card.id) ?? [], storedClosingDay: storedDay, balanceDueDate };
+  });
 }
 
 function cardsInScope(accounts: readonly Account[], input: CycleLoadOptions["input"]): readonly Account[] {

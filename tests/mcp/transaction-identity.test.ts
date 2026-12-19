@@ -140,7 +140,7 @@ describe("getTransactionDetails shows who and which card is behind a transaction
       const cardPlain = byId.get("card-plain");
       const pix = byId.get("pix");
 
-      assert.equal(harness.cacheVersion(), 7);
+      assert.equal(harness.cacheVersion(), 8);
       assert.deepEqual([...harness.walks].sort(), ["acc-bank", "acc-card"]);
       assert.ok(existsSync(harness.cacheFile));
       assert.deepEqual(cardBuy?.["card"], { lastFour: "0042" });
