@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   amountProblem,
+  cardLastFourProblem,
   cnpjRootProblem,
   conditionLayout,
   CONDITION_KINDS,
@@ -33,6 +34,9 @@ describe("normalizeMatch", () => {
     { name: "keeps an MCC without leading zeros", rule: { mcc: "5812" }, expected: { mcc: "5812" } },
     { name: "keeps one zero of an all-zero MCC", rule: { mcc: "0000" }, expected: { mcc: "0" } },
     { name: "keeps an amount range", rule: { amount: { minAmountCents: -5_000, maxAmountCents: -1_000 } }, expected: { amount: { minAmountCents: -5_000, maxAmountCents: -1_000 } } },
+    { name: "keeps a card's last four", rule: { cardLastFour: "1111" }, expected: { cardLastFour: "1111" } },
+    { name: "strips punctuation and spaces from a card's last four", rule: { cardLastFour: " 1-111" }, expected: { cardLastFour: "1111" } },
+    { name: "keeps none for rows without a card number", rule: { cardLastFour: "none" }, expected: { cardLastFour: "none" } },
   ];
 
   for (const { name, rule, expected } of CASES) {
@@ -76,6 +80,9 @@ describe("condition validators", () => {
     { name: "a lower bound alone", problem: amountProblem({ minAmountCents: -100 }) },
     { name: "an upper bound alone", problem: amountProblem({ maxAmountCents: -100 }) },
     { name: "equal bounds", problem: amountProblem({ minAmountCents: -100, maxAmountCents: -100 }) },
+    { name: "a card's last four", problem: cardLastFourProblem("1111") },
+    { name: "a card's last four with punctuation", problem: cardLastFourProblem(" 1-111") },
+    { name: "none for rows without a card number", problem: cardLastFourProblem("none") },
   ];
 
   for (const { name, problem } of CASES) {
@@ -101,6 +108,11 @@ describe("condition validators", () => {
     { name: "a 21-character payment method", problem: paymentMethodProblem("A".repeat(21)), expected: "must be 1 to 20 letters or underscores, such as PIX" },
     { name: "an empty amount", problem: amountProblem({}), expected: "must have minAmountCents, maxAmountCents or both" },
     { name: "an inverted amount", problem: amountProblem({ minAmountCents: 10, maxAmountCents: 5 }), expected: "must not have minAmountCents above maxAmountCents" },
+    ...["12345", "12a4", "111", "", "NONE"].map((value) => ({
+      name: `${JSON.stringify(value)} as a card's last four`,
+      problem: cardLastFourProblem(value),
+      expected: 'must be the last 4 digits of a card, or "none" for rows without a card number',
+    })),
   ];
 
   for (const { name, problem, expected } of REFUSALS) {
@@ -129,10 +141,17 @@ describe("conditionLayout", () => {
   it("orders every kind the same way, whatever order the rule was written in", () => {
     const everything: MatchRule = {
       amount: { minAmountCents: -1 }, mcc: "1", paymentMethod: "PIX", accountType: "BANK", accountId: "a",
-      regex: "x", text: "X", cnpjRoot: "12345678", document: "12345678909", category: "none",
+      regex: "x", text: "X", cnpjRoot: "12345678", document: "12345678909", category: "none", cardLastFour: "1111",
     };
     assert.deepEqual(conditionLayout({ any: [everything] }).map((slot) => slot.kind), [...CONDITION_KINDS]);
-    assert.deepEqual(CONDITION_KINDS, ["category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount"]);
+    assert.deepEqual(CONDITION_KINDS, ["category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount", "cardLastFour"]);
+  });
+
+  it("keeps every kind a stored match could already use at its old place, so saved groups and preview flags don't move", () => {
+    const before = ["category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount"];
+    assert.deepEqual(CONDITION_KINDS.slice(0, before.length), before);
+    const old: MatchRule = { amount: { maxAmountCents: 0 }, mcc: "1", accountId: "a", regex: "x", category: "none" };
+    assert.deepEqual(conditionLayout({ any: [old] }).map((slot) => slot.kind), ["category", "regex", "accountId", "mcc", "amount"]);
   });
 });
 

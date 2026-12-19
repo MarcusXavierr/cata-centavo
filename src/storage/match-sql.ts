@@ -1,5 +1,5 @@
 import type { ConditionKind, ConditionValues, MatchRule, TransactionMatch } from "../core/transaction-match.ts";
-import { CONDITION_KINDS } from "../core/transaction-match.ts";
+import { CONDITION_KINDS, NO_CARD } from "../core/transaction-match.ts";
 import { categoryCondition } from "./category-filter.ts";
 import { MATCH_REGEXP } from "./regexp-function.ts";
 
@@ -24,7 +24,15 @@ const CONDITION_SQL: ConditionSql = {
   paymentMethod: (value) => ({ sql: "payment_method = ?", parameters: [value] }),
   mcc: (value) => ({ sql: "mcc = ?", parameters: [value] }),
   amount: amountSql,
+  cardLastFour: cardLastFourSql,
 };
+
+function cardLastFourSql(value: ConditionValues["cardLastFour"]): SqlFragment {
+  if (value === NO_CARD) {
+    return { sql: "card_last_four IS NULL", parameters: [] };
+  }
+  return { sql: "card_last_four = ?", parameters: [value] };
+}
 
 function amountSql(range: ConditionValues["amount"]): SqlFragment {
   const clauses: string[] = [];

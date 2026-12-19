@@ -34,9 +34,9 @@ const ROWS: readonly Transaction[] = [
   bank("b-uncat", 16, -1_000, { descriptionNorm: "SEM CATEGORIA", categoryId: null }),
   bank("b-uber", 17, -2_500, { descriptionNorm: "UBER *TRIP", categoryId: "19010000" }),
   bank("b-late", 30, -900, { descriptionNorm: "PADARIA", paymentMethod: "PIX", categoryId: "11000000" }),
-  card("c-ifood", 20, -4_500, { descriptionNorm: "IFOOD *RESTAURANTE X", mcc: "5812", categoryId: "11020000" }),
-  card("c-vet", 21, -7_000, { descriptionNorm: "PETSHOP", mcc: "742", categoryId: "99999999" }),
-  card("c-99pop", 22, -1_800, { descriptionNorm: "99 POP CORRIDA", mcc: "4121", categoryId: "19010000" }),
+  card("c-ifood", 20, -4_500, { descriptionNorm: "IFOOD *RESTAURANTE X", mcc: "5812", categoryId: "11020000", cardLastFour: "1111" }),
+  card("c-vet", 21, -7_000, { descriptionNorm: "PETSHOP", mcc: "742", categoryId: "99999999", cardLastFour: "2222" }),
+  card("c-99pop", 22, -1_800, { descriptionNorm: "99 POP CORRIDA", mcc: "4121", categoryId: "19010000", cardLastFour: "1111" }),
   card("c-mercado", 23, -8_000, { descriptionNorm: "IFOOD MERCADO", mcc: "5411", categoryId: "11010000" }),
 ];
 
@@ -85,6 +85,10 @@ describe("match: each condition kind selects the rows it names", () => {
     { name: "two excludes each remove their rows", match: { any: [{ accountType: "CREDIT" }], exclude: [{ mcc: "742" }, { mcc: "4121" }] }, expected: ["c-ifood", "c-mercado"] },
     { name: "an exclude rule removes only when all its conditions hold", match: { any: [{ regex: "ifood" }], exclude: [{ regex: "ifood", paymentMethod: "PIX" }] }, expected: ["c-ifood", "c-mercado"] },
     { name: "a rule that matches nothing", match: { any: [{ text: "nothing like this" }] }, expected: [] },
+    { name: "cardLastFour matches every row of that card number", match: { any: [{ cardLastFour: "1111" }] }, expected: ["c-99pop", "c-ifood"] },
+    { name: "cardLastFour reads a punctuated number as its digits", match: { any: [{ cardLastFour: "2-222" }] }, expected: ["c-vet"] },
+    { name: "cardLastFour none matches only rows without a card number", match: { any: [{ accountId: "acc-card", cardLastFour: "none" }] }, expected: ["c-mercado"] },
+    { name: "cardLastFour none also matches checking-account rows", match: { any: [{ cardLastFour: "none" }] }, expected: ["b-acai", "b-branch1", "b-branch2", "b-cpf", "b-ifood-pix", "b-late", "b-other", "b-uber", "b-uncat", "c-mercado"] },
   ];
 
   for (const { name, match, expected } of CASES) {
@@ -115,6 +119,11 @@ describe("match: exclusions keep rows whose column is empty", () => {
   it("keeps rows with no document when a document is excluded", () => {
     const rows = store.query(matching({ any: [{ regex: "ifood" }], exclude: [{ document: "55555555000155" }] }));
     assert.deepEqual(sortedIds(rows), ["c-ifood", "c-mercado"]);
+  });
+
+  it("keeps bank rows, which have no card number, when a card's last four is excluded", () => {
+    const rows = store.query(matching({ any: [{ regex: "ifood|uber" }], exclude: [{ cardLastFour: "1111" }] }));
+    assert.deepEqual(sortedIds(rows), ["b-ifood-pix", "b-uber", "c-mercado"]);
   });
 
   it("keeps uncategorized rows when a category is excluded", () => {
@@ -181,6 +190,7 @@ describe("match: the SQL combiner and the JS combiner over SQL flags select the 
     { name: "two excludes", match: { any: [{ accountType: "CREDIT" }, { paymentMethod: "PIX" }], exclude: [{ mcc: "742" }, { document: "12345678901" }] } },
     { name: "a rule that matches nothing", match: { any: [{ text: "nothing like this" }, { category: "11000000" }] } },
     { name: "every kind at once", match: EVERY_KIND },
+    { name: "card numbers, with none in an exclude", match: { any: [{ cardLastFour: "1111" }, { accountId: "acc-card", cardLastFour: "2222" }, { regex: "ifood" }], exclude: [{ cardLastFour: "none", accountType: "BANK" }] } },
     { name: "the delivery match", match: { any: [{ category: "11020000" }, { regex: "ifood|rappi" }, { regex: "ifood", paymentMethod: "PIX" }], exclude: [{ text: "ifood mercado" }] } },
   ];
 

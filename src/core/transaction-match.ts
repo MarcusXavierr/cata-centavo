@@ -32,13 +32,15 @@ export type ConditionValues = {
   readonly paymentMethod: string;
   readonly mcc: string;
   readonly amount: AmountRange;
+  /** A card's last 4 digits, or `"none"` for rows without a card number (ADR-0023). */
+  readonly cardLastFour: string;
 };
 
 export type MatchRule = { readonly [Kind in ConditionKind]?: ConditionValues[Kind] };
 
 /** The condition kinds in their canonical order, the one the SQL flag columns and `evaluateFlags` share. */
 export const CONDITION_KINDS = [
-  "category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount",
+  "category", "document", "cnpjRoot", "text", "regex", "accountId", "accountType", "paymentMethod", "mcc", "amount", "cardLastFour",
 ] as const;
 
 export type ConditionKind = (typeof CONDITION_KINDS)[number];
@@ -57,6 +59,10 @@ export type RawTransactionMatch = {
 const PUNCTUATION = /[.\-/\s]/gu;
 const DIGITS = /^\d+$/u;
 const MCC = /^\d{1,4}$/u;
+const CARD_LAST_FOUR = /^\d{4}$/u;
+
+/** The `cardLastFour` value that selects rows without a card number, like `category: "none"`. */
+export const NO_CARD = "none";
 const PAYMENT_METHOD = /^[A-Za-z_]{1,20}$/u;
 const CNPJ_ROOT_LENGTH = 8;
 
@@ -67,6 +73,7 @@ const NORMALIZERS: ReadonlyMap<ConditionKind, (value: string) => string> = new M
   ["text", (value: string) => normalizeDescription(value)],
   ["paymentMethod", (value: string) => value.toUpperCase()],
   ["mcc", (value: string) => value.replace(/^0+(?=\d)/u, "")],
+  ["cardLastFour", cardLastFourOf],
 ]);
 
 /**
@@ -107,6 +114,13 @@ function digitsOf(value: string): string {
   return value.replace(PUNCTUATION, "");
 }
 
+function cardLastFourOf(value: string): string {
+  if (value === NO_CARD) {
+    return value;
+  }
+  return digitsOf(value);
+}
+
 export function documentProblem(value: string): string | null {
   const digits = digitsOf(value);
   if (DIGITS.test(digits) && isDocument(digits)) {
@@ -143,6 +157,13 @@ export function paymentMethodProblem(value: string): string | null {
     return null;
   }
   return "must be 1 to 20 letters or underscores, such as PIX";
+}
+
+export function cardLastFourProblem(value: string): string | null {
+  if (value === NO_CARD || CARD_LAST_FOUR.test(digitsOf(value))) {
+    return null;
+  }
+  return 'must be the last 4 digits of a card, or "none" for rows without a card number';
 }
 
 export function amountProblem(range: AmountRange): string | null {

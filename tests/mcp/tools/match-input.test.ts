@@ -24,8 +24,13 @@ describe("matchInput", () => {
     const rule = {
       category: "none", document: "12.345.678/0001-90", cnpjRoot: "12.345.678", text: "uber", regex: "^uber",
       accountId: "acc-1", accountType: "CREDIT", paymentMethod: "pix", mcc: "0742", amount: { minAmountCents: -5_000, maxAmountCents: -1_000 },
+      cardLastFour: "1-111",
     };
     assert.deepEqual(matchInput.parse({ any: [rule] }), { any: [rule] });
+  });
+
+  it("accepts none as a card's last four, for rows without a card number", () => {
+    assert.deepEqual(matchInput.parse({ any: [{ accountId: "acc-1", cardLastFour: "none" }] }), { any: [{ accountId: "acc-1", cardLastFour: "none" }] });
   });
 
   it("accepts twenty rules and twenty excludes", () => {
@@ -48,6 +53,8 @@ describe("matchInput", () => {
     { name: "an inverted amount", input: { any: [{ amount: { minAmountCents: 10, maxAmountCents: 5 } }] }, expected: "any.0.amount must not have minAmountCents above maxAmountCents" },
     { name: "a fractional amount", input: { any: [{ amount: { minAmountCents: 1.5 } }] }, expected: "any.0.amount.minAmountCents Invalid input: expected int, received number" },
     { name: "an unknown key in an amount", input: { any: [{ amount: { min: 1 } }] }, expected: 'any.0.amount Unrecognized key: "min"' },
+    { name: "a five-digit card number", input: { any: [{ cardLastFour: "12345" }] }, expected: 'any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number' },
+    { name: "a card number with a letter", input: { any: [{ cardLastFour: "12a4" }] }, expected: 'any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number' },
     { name: "an empty rule", input: { any: [{}] }, expected: "any.0 must have at least one condition" },
     { name: "an empty exclude rule", input: { any: [{ text: "x" }], exclude: [{}] }, expected: "exclude.0 must have at least one condition" },
     { name: "an unknown condition", input: { any: [{ regexp: "x" }] }, expected: 'any.0 Unrecognized key: "regexp"' },

@@ -223,6 +223,16 @@ describe("previewSpendingGroup", () => {
     assert.equal(partial.rows.at(-1)?.["id"], "p-01");
   });
 
+  it("lists another card of the same account as a partial miss naming cardLastFour", async () => {
+    const rows = [
+      { ...onCard("ana", "2026-11-05", -4_000, IFOOD), cardLastFour: "2222" },
+      { ...onCard("holder", "2026-11-06", -3_000, IFOOD), cardLastFour: "1111" },
+    ];
+    const result = await preview(cardSpendingDeps(rows), { match: { any: [{ accountId: "card-1", cardLastFour: "2222" }] } });
+    assert.equal(result.months[5]?.spent, "40.00");
+    assert.deepEqual(result.nearMisses.partial.rows.map((row) => [row["id"], row["partialOf"]]), [["holder", [{ rule: 0, missing: ["cardLastFour"] }]]]);
+  });
+
   it("says its default counts by purchase date, unlike summarizeTransactions, and never uses the old tool name", () => {
     assert.match(PREVIEW_SPENDING_GROUP_DESCRIPTION, /by purchase date by default \(`cardsBy: "date"`\), unlike `summarizeTransactions`/u);
     assert.match(PREVIEW_SPENDING_GROUP_DESCRIPTION, /`match`/u);

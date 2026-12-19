@@ -73,6 +73,8 @@ const REFUSALS: readonly { readonly name: string; readonly match: unknown; reado
   { name: "text that normalizes to nothing", match: { any: [{ text: "LTDA" }] }, expected: "match.any.0.text must contain a word once accents, case and legal suffixes like LTDA are set aside." },
   { name: "an empty amount", match: { any: [{ amount: {} }] }, expected: "match.any.0.amount must have minAmountCents, maxAmountCents or both." },
   { name: "an inverted amount", match: { any: [{ amount: { minAmountCents: 10, maxAmountCents: 5 } }] }, expected: "match.any.0.amount must not have minAmountCents above maxAmountCents." },
+  { name: "a five-digit card number", match: { any: [{ cardLastFour: "12345" }] }, expected: 'match.any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number.' },
+  { name: "a card number with a letter", match: { any: [{ cardLastFour: "12a4" }] }, expected: 'match.any.0.cardLastFour must be the last 4 digits of a card, or "none" for rows without a card number.' },
   { name: "an empty rule", match: { any: [{}] }, expected: "match.any.0 must have at least one condition." },
   { name: "an unknown condition", match: { any: [{ regexp: "x" }] }, expected: 'match.any.0 Unrecognized key: "regexp".' },
   { name: "no rules", match: { any: [] }, expected: "match.any Too small: expected array to have >=1 items." },
