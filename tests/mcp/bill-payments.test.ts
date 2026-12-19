@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { GROUP_BY } from "../../src/core/aggregate.ts";
+import type { Bill } from "../../src/core/bill.ts";
 import type { Transaction } from "../../src/core/transaction.ts";
 import { createServer } from "../../src/mcp/server.ts";
 import { bill } from "../fakes/bill-builder.ts";
@@ -68,8 +69,11 @@ const BILLS = Object.fromEntries([...CARDS].map((card) => [card, [bill({ id: `${
 type Group = { readonly spent: string; readonly received: string; readonly count: number; readonly [field: string]: unknown };
 type Summary = { readonly spent: string; readonly received: string; readonly groups: readonly Group[] };
 
-async function connect(): Promise<{ readonly call: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>; readonly close: () => Promise<void> }> {
-  const source = fakeSource({ transactions: byAccount([...NOVEMBER, ...OCTOBER]), bills: BILLS });
+async function connect(
+  rows: readonly Transaction[] = [...NOVEMBER, ...OCTOBER],
+  bills: Readonly<Record<string, readonly Bill[]>> = BILLS,
+): Promise<{ readonly call: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>; readonly close: () => Promise<void> }> {
+  const source = fakeSource({ transactions: byAccount(rows), bills });
   const server = createServer({ source, version: "0.0.0", log: fakeLogger() });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "0.0.0" });
@@ -140,6 +144,78 @@ describe("card bill payments, end to end", () => {
         assert.equal(compared.periodA.spent, october.spent, cardsBy);
         assert.equal(compared.periodB.spent, november.spent, cardsBy);
         assert.equal(compared.periodB.spent, "680.00", cardsBy);
+        assert.equal(cents(compared.change), cents(november.spent) - cents(october.spent), cardsBy);
+      }
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("a card bill paid from an account that isn't connected, end to end (#55)", () => {
+  /** Card credits on `acc-6` with no checking debit of their amount anywhere: two the bill lists as payments, and a refund it doesn't. */
+  const UNCONNECTED = [
+    row({ id: "slip-in", accountId: "acc-6", localDate: "2026-11-22", amountCents: 25_000, categoryId: "05000000" }),
+    row({ id: "listed-other", accountId: "acc-6", localDate: "2026-11-23", amountCents: 9_000, categoryId: "12020000" }),
+    row({ id: "card-estorno", accountId: "acc-6", localDate: "2026-11-24", amountCents: 4_000, categoryId: "08090000" }),
+  ];
+  const LISTING_BILLS = {
+    ...BILLS,
+    "acc-6": [bill({
+      id: "acc-6-nov",
+      closingDate: "2026-12-08",
+      dueDate: "2026-12-15",
+      paymentsCents: 34_000,
+      paymentCount: 2,
+      payments: [
+        { id: "pay-slip", amountCents: 25_000, date: "2026-11-22", mode: "BANK_SLIP" },
+        { id: "pay-other", amountCents: 9_000, date: "2026-11-23", mode: "BANK_SLIP" },
+      ],
+    })],
+  };
+  const ROWS = [...NOVEMBER, ...UNCONNECTED, ...OCTOBER];
+
+  it("counts a listed credit as neither spending nor income, whatever its category, and keeps the unlisted refund as income, under every groupBy and both cardsBy", async () => {
+    const { call, close } = await connect(ROWS, LISTING_BILLS);
+    try {
+      for (const cardsBy of ["bill", "date"]) {
+        for (const groupBy of Object.values(GROUP_BY)) {
+          const summary = await call("summarizeTransactions", { ...NOVEMBER_RANGE, groupBy, cardsBy }) as unknown as Summary;
+          const label = `${cardsBy}/${groupBy}`;
+          assert.equal(summary.spent, "680.00", label);
+          assert.equal(summary.received, "5070.00", label);
+          assert.equal(summary.groups.reduce((sum, group) => sum + cents(group.spent), 0), cents(summary.spent), label);
+          assert.equal(summary.groups.reduce((sum, group) => sum + cents(group.received), 0), cents(summary.received), label);
+          assert.equal(summary.groups.reduce((sum, group) => sum + group.count, 0), NOVEMBER.length + UNCONNECTED.length, label);
+        }
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it("keeps the card's three credits in its account group with only the refund received", async () => {
+    const { call, close } = await connect(ROWS, LISTING_BILLS);
+    try {
+      for (const cardsBy of ["bill", "date"]) {
+        const summary = await call("summarizeTransactions", { ...NOVEMBER_RANGE, groupBy: "account", cardsBy }) as unknown as Summary;
+        const card = summary.groups.find((group) => group["accountId"] === "acc-6");
+        assert.equal(card?.received, "40.00", cardsBy);
+        assert.equal(card?.count, UNCONNECTED.length, cardsBy);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it("compareSpending still equals two summaries in both cardsBy modes", async () => {
+    const { call, close } = await connect(ROWS, LISTING_BILLS);
+    try {
+      for (const cardsBy of ["bill", "date"]) {
+        const compared = await call("compareSpending", { periodA: OCTOBER_RANGE, periodB: NOVEMBER_RANGE, cardsBy }) as { periodA: { spent: string }; periodB: { spent: string }; change: string };
+        const october = await call("summarizeTransactions", { ...OCTOBER_RANGE, cardsBy }) as unknown as Summary;
+        const november = await call("summarizeTransactions", { ...NOVEMBER_RANGE, cardsBy }) as unknown as Summary;
+        assert.equal(compared.periodB.spent, november.spent, cardsBy);
         assert.equal(cents(compared.change), cents(november.spent) - cents(october.spent), cardsBy);
       }
     } finally {

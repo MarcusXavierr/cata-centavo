@@ -442,4 +442,8 @@ describe("compareSpending reports the subcategory lower bound per period", () =>
     assert.match(COMPARE_SPENDING_DESCRIPTION, /Each range also carries `saved`/u);
     assert.match(COMPARE_SPENDING_DESCRIPTION, /groups and `change` compare spending only/u);
   });
+
+  it("explains that a card credit the card's own bill lists as a payment is left out", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /A payment to a card that isn't connected still counts\. A card credit the card's own bill lists as a payment is left out too\./u);
+  });
 });

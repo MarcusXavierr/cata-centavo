@@ -971,6 +971,10 @@ describe("the descriptions explain money set aside", () => {
   it("summarizeTransactions keeps interest and dividends in received", () => {
     assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /Interest and dividends \(`03060000`\) still count as `received`/u);
   });
+
+  it("summarizeTransactions leaves out a card credit the card's own bill lists as a payment, and keeps refunds", () => {
+    assert.match(SUMMARIZE_TRANSACTIONS_DESCRIPTION, /A card credit that the card's own bill lists as a payment \(same amount, same day\) is left out too, even when the paying account isn't connected; refunds and reversals still count as received\./u);
+  });
 });
 
 describe("the match descriptions", () => {
