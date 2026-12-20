@@ -435,7 +435,7 @@ describe("MCP server", () => {
       category: "01000000",
     }]);
     assert.deepEqual(payload.credits, []);
-    assert.deepEqual(source.bank.calls.filter((call) => !/^(getAccounts|transactions|identity):/.test(call)), []);
+    assert.deepEqual(source.bank.calls.filter((call) => !/^(getAccounts|transactions|bills|identity):/.test(call)), []);
 
     await client.close();
     await server.close();

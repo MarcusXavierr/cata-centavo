@@ -1,6 +1,9 @@
 import { collectAccounts, type UnavailableConnection } from "./accounts.ts";
-import type { Account } from "./account.ts";
-import type { Bank, BankFailure, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore } from "./contracts.ts";
+import { ACCOUNT_TYPES, type Account } from "./account.ts";
+import type { Bill, ListedBillPayment } from "./bill.ts";
+import type {
+  Bank, BankFailure, BillPaymentFilter, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore,
+} from "./contracts.ts";
 import type { TransactionMatch } from "./transaction-match.ts";
 import { ownerLookup, type OwnerOf } from "./owner.ts";
 import type { DerivedTransaction } from "./transaction.ts";
@@ -28,6 +31,10 @@ export type TransactionReader = {
   flagMatch(filter: TransactionFilter, match: TransactionMatch): readonly FlaggedTransaction[];
   cardRows(accountId: string): readonly DerivedTransaction[];
   dataThrough(accountIds: readonly string[], today: string): ReadonlyMap<string, string>;
+  /** One card's bills as the walk last saved them; `null` when the bank never answered for them. */
+  bills(accountId: string): readonly Bill[] | null;
+  /** The dated payments the cached bills list (ADR-0022). */
+  billPayments(filter: BillPaymentFilter): readonly ListedBillPayment[];
 };
 
 export function createTransactionReader(options: TransactionReaderOptions): TransactionReader {
@@ -45,6 +52,8 @@ export function createTransactionReader(options: TransactionReaderOptions): Tran
     flagMatch: (filter, match) => options.store.flagMatch(filter, match),
     cardRows: (accountId) => options.store.cardRows(accountId),
     dataThrough: (accountIds, today) => options.store.dataThrough(accountIds, today),
+    bills: (accountId) => options.store.bills(accountId),
+    billPayments: (filter) => options.store.billPayments(filter),
   };
 }
 
@@ -58,21 +67,65 @@ function walkIfStale(
   if (existing !== undefined) {
     return existing;
   }
-  if (!needsWalk(options.store, account)) {
+  const walkRows = needsWalk(options.store, account);
+  const walkBills = needsBills(options.store, account);
+  if (!walkRows && !walkBills) {
     return Promise.resolve();
   }
 
-  const walk = performWalk(options, account, ownerOf).finally(() => inFlight.delete(account.id));
+  const walk = Promise.all(refreshes(options, account, ownerOf, { walkRows, walkBills }))
+    .then(() => undefined)
+    .finally(() => inFlight.delete(account.id));
   inFlight.set(account.id, walk);
   return walk;
 }
 
-function needsWalk(store: TransactionStore, account: Account): boolean {
-  const current = freshnessStamp(account);
-  if (current === null) {
-    return true;
+/** The two halves of a refresh, run together: the rows' walk, and the card's bills. */
+function refreshes(
+  options: TransactionReaderOptions,
+  account: Account,
+  ownerOf: OwnerOf,
+  stale: { readonly walkRows: boolean; readonly walkBills: boolean },
+): readonly Promise<void>[] {
+  const pending: Promise<void>[] = [];
+  if (stale.walkRows) {
+    pending.push(performWalk(options, account, ownerOf));
   }
-  return store.syncedLastUpdatedAt(account.id) !== current;
+  if (stale.walkBills) {
+    pending.push(refreshBills(options, account));
+  }
+  return pending;
+}
+
+function needsWalk(store: TransactionStore, account: Account): boolean {
+  return isStale(account, store.syncedLastUpdatedAt(account.id));
+}
+
+/** Bills carry their own stamp, so a failed bills request is retried alone (ADR-0022). */
+function needsBills(store: TransactionStore, account: Account): boolean {
+  return account.type === ACCOUNT_TYPES.credit && isStale(account, store.syncedBillsAt(account.id));
+}
+
+function isStale(account: Account, synced: string | null | undefined): boolean {
+  const current = freshnessStamp(account);
+  return current === null || synced !== current;
+}
+
+/**
+ * Saves one card's bills with their payment lists. A failure keeps the last
+ * saved bills and writes no stamp, so the next load asks again; it never makes
+ * the card's transactions unavailable.
+ */
+async function refreshBills(options: TransactionReaderOptions, account: Account): Promise<void> {
+  try {
+    const bills = await options.bank.getBills(account);
+    options.store.replaceBills(account.id, bills, freshnessStamp(account));
+  } catch (error) {
+    options.log.warn(
+      { accountId: account.id, connectionId: account.connectionId, kind: options.toFailure(error).kind },
+      "Bills refresh failed; keeping the last saved bills",
+    );
+  }
 }
 
 /**

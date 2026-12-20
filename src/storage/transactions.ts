@@ -7,6 +7,7 @@ import { categoryCondition } from "./category-filter.ts";
 import { DERIVED_COLUMNS } from "./category-sql.ts";
 import { harvest } from "./harvest.ts";
 import { FLAG_COLUMN, matchCondition, matchFlags, type SqlFragment } from "./match-sql.ts";
+import { createBillStore } from "./bills.ts";
 import { ownerWriter } from "./owners.ts";
 import { registerMatchFunctions } from "./regexp-function.ts";
 import { placeholders, rowConditions } from "./transaction-filters.ts";
@@ -84,6 +85,7 @@ export function createTransactionStore(db: DatabaseSync, log: Logger, clock: Clo
     cardRows: (accountId) => findCardRows(db, accountId),
     dataThrough: (accountIds, today) => readDataThrough(db, accountIds, today),
     rememberOwner: ownerWriter(db, clock),
+    ...createBillStore(db),
   };
 }
 

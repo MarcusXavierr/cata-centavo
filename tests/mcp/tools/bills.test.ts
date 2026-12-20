@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
+import type { Bill } from "../../../src/core/bill.ts";
 import type { ClosingDayStore } from "../../../src/core/contracts.ts";
 import type { DerivedTransaction } from "../../../src/core/transaction.ts";
 import type { LoadResult, TransactionReader } from "../../../src/core/transactions.ts";
@@ -142,6 +143,8 @@ type ReaderFixtureOptions = {
   readonly unavailable?: LoadResult["unavailable"];
   readonly connectionId?: string;
   readonly dataThrough?: string | null;
+  /** The bills the reader serves as cached, by card: the same list the test gives the bank. */
+  readonly bills?: Readonly<Record<string, readonly Bill[]>>;
 };
 
 function readerFixture(options: ReaderFixtureOptions = {}): {
@@ -180,6 +183,8 @@ function readerFixture(options: ReaderFixtureOptions = {}): {
         }
         return new Map([[connectionId, through]]);
       },
+      bills: (accountId) => options.bills?.[accountId] ?? [],
+      billPayments: () => [],
     },
   };
 }
@@ -277,7 +282,7 @@ describe("getBillSummary", () => {
         billForecastDate: "2026-09",
       }),
     ];
-    const fixture = readerFixture({ accounts: [card], rows });
+    const fixture = readerFixture({ accounts: [card], rows, bills: { [card.id]: [openBill] } });
     const source = sourceForCard(card, [openBill]);
 
     const result = await handleGetBillSummary(
@@ -332,10 +337,9 @@ describe("getBillSummary", () => {
       cardRow({ id: "purchase", amountCents: -26_550 }),
       cardRow({ id: "payment", amountCents: 26_550, categoryId: "08000000" }),
     ];
-    const fixture = readerFixture({ accounts: [card], rows });
-    const source = sourceForCard(card, [
-      bill({ id: "open-bill", closingDate: null, dueDate: "2026-08-15", totalCents: 26_550 }),
-    ]);
+    const cardBills = [bill({ id: "open-bill", closingDate: null, dueDate: "2026-08-15", totalCents: 26_550 })];
+    const fixture = readerFixture({ accounts: [card], rows, bills: { [card.id]: cardBills } });
+    const source = sourceForCard(card, cardBills);
 
     const result = await handleGetBillSummary(
       depsWith(source, {
@@ -410,10 +414,9 @@ describe("getBillSummary", () => {
       cardRow({ id: "open-charge", amountCents: -500 }),
       cardRow({ id: "future-charge", amountCents: -2_000, billId: null, billForecastDate: "2026-09" }),
     ];
-    const fixture = readerFixture({ accounts: [card], rows });
-    const source = sourceForCard(card, [
-      bill({ id: "open-bill", closingDate: "2026-08-08", dueDate: "2026-08-15", totalCents: 500 }),
-    ]);
+    const cardBills = [bill({ id: "open-bill", closingDate: "2026-08-08", dueDate: "2026-08-15", totalCents: 500 })];
+    const fixture = readerFixture({ accounts: [card], rows, bills: { [card.id]: cardBills } });
+    const source = sourceForCard(card, cardBills);
 
     const result = await handleGetBillSummary(
       depsWith(source, {
@@ -489,6 +492,7 @@ describe("getBillSummary", () => {
       accounts: [card],
       rows: [cardRow({ id: "future-only", billId: null, billForecastDate: "2026-09" })],
       dataThrough: null,
+      bills: { [card.id]: [bill({ id: "open-bill", closingDate: "2026-08-08", dueDate: "2026-08-15" })] },
     });
     const source = sourceForCard(card, [
       bill({ id: "open-bill", closingDate: "2026-08-08", dueDate: "2026-08-15" }),
@@ -558,7 +562,7 @@ const SUMMARY_KEYS = [
 describe("getBillSummary and plan identity", () => {
   it("still owes a second purchase from a merchant whose earlier purchases completed", async () => {
     const card = summaryCard();
-    const fixture = readerFixture({ accounts: [card], rows: repeatedPlanCard.rows });
+    const fixture = readerFixture({ accounts: [card], rows: repeatedPlanCard.rows, bills: { [card.id]: repeatedPlanCard.bills } });
     const source = sourceForCard(card, repeatedPlanCard.bills);
 
     const result = await handleGetBillSummary(
@@ -615,7 +619,7 @@ describe("getBillSummary and plan identity", () => {
         instalmentTotal: 12,
       }),
     ];
-    const fixture = readerFixture({ accounts: [card], rows });
+    const fixture = readerFixture({ accounts: [card], rows, bills: { [card.id]: [closedBill] } });
     const source = sourceForCard(card, [closedBill]);
     const deps = depsWith(source, {
       reader: fixture.reader,
@@ -638,5 +642,69 @@ describe("getBillSummary and plan identity", () => {
       ],
     );
     assert.equal(summary.futureInstalments, "90.00");
+  });
+});
+
+describe("the bill tools read the bills the walk cached", () => {
+  function billCalls(source: FakeSource): readonly string[] {
+    return source.bank.calls.filter((call) => call.startsWith("bills:"));
+  }
+
+  it("getBills twice on the same card asks the bank for its bills once", async () => {
+    const source = fakeSource({ bills: { "acc-2": [bill({ id: "bill-a" })] } });
+
+    const first = await handleGetBills(depsWith(source), { accountId: "acc-2" });
+    const second = await handleGetBills(depsWith(source), { accountId: "acc-2" });
+
+    assert.deepEqual(payload(second), payload(first));
+    assert.deepEqual((payload(first) as { readonly bills: readonly { readonly id: string }[] }).bills.map(({ id }) => id), ["bill-a"]);
+    assert.deepEqual(billCalls(source), ["bills:acc-2"]);
+  });
+
+  it("getBills says the bank did not answer when a card's bills were never saved, and the card's transactions still load", async () => {
+    const card = summaryCard();
+    const source = sourceForCard(card, [bill()], {
+      transactions: { [card.id]: [cardRow({ id: "kept" })] },
+      unreachableBills: [card.id],
+    });
+
+    const result = await handleGetBills(depsWith(source), { accountId: card.id });
+
+    assert.equal(result.isError, true);
+    assert.match(message(result), /did not answer the bills request/u);
+    assert.deepEqual(source.reader.query({ accountIds: [card.id], from: "2000-01-01", to: "2100-01-01" }).map(({ id }) => id), ["kept"]);
+  });
+
+  it("getBillSummary answers from the stored closing day when a card's bills were never saved", async () => {
+    const card = summaryCard();
+    const source = sourceForCard(card, [bill()], {
+      transactions: { [card.id]: [cardRow({ id: "local-cycle", amountCents: -100, billId: null, billForecastDate: "2026-07" })] },
+      unreachableBills: [card.id],
+    });
+
+    const result = await handleGetBillSummary(
+      depsWith(source, { closingDays: closingDays([{ accountId: card.id, day: 8 }]), clock: fixedClock(new Date("2026-07-26T12:00:00.000Z")) }),
+      { accountId: card.id },
+    );
+
+    assert.notEqual(result.isError, true);
+    assert.equal((payload(result) as { readonly cycle: { readonly closingDateSource: string } }).cycle.closingDateSource, "local");
+  });
+
+  it("getBillSummary and listInstalmentPlans on a warm cache ask the bank for no bills", async () => {
+    const card = summaryCard();
+    const source = sourceForCard(card, [bill({ id: "open-bill", closingDate: "2026-08-08", dueDate: "2026-08-15" })], {
+      transactions: { [card.id]: [cardRow({ id: "charge" })] },
+    });
+    const deps = depsWith(source, { closingDays: closingDays([]), clock: fixedClock(new Date("2026-07-26T12:00:00.000Z")) });
+    await handleGetBills(deps, { accountId: card.id });
+
+    const summary = await handleGetBillSummary(deps, { accountId: card.id });
+    const plans = await handleListInstalmentPlans(deps, { accountId: card.id });
+
+    assert.notEqual(summary.isError, true);
+    assert.notEqual(plans.isError, true);
+    assert.equal((payload(summary) as { readonly cycle: { readonly closingDateSource: string } }).cycle.closingDateSource, "open-bill");
+    assert.deepEqual(billCalls(source), [`bills:${card.id}`]);
   });
 });

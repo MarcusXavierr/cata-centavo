@@ -57,7 +57,7 @@ export type CardSpendingDeps = ToolDeps & {
  * A checking account and two cards behind the real in-memory SQLite reader,
  * with no stored closing day. The clock reads 15:00 UTC on `today`.
  */
-export function cardSpendingDeps(rows: readonly Transaction[], today = "2026-12-20"): CardSpendingDeps {
+export function cardSpendingDeps(rows: readonly Transaction[], today = "2026-12-20", unreachableBills: readonly string[] = []): CardSpendingDeps {
   const byAccount: Record<string, Transaction[]> = {};
   for (const row of rows) {
     byAccount[row.accountId] = [...(byAccount[row.accountId] ?? []), row];
@@ -67,6 +67,7 @@ export function cardSpendingDeps(rows: readonly Transaction[], today = "2026-12-
     accounts: { "conn-1": [account("acc-1"), creditCard("card-1"), creditCard("card-2")] },
     transactions: byAccount,
     bills: { "card-1": CARD_ONE_BILLS, "card-2": CARD_TWO_BILLS },
+    unreachableBills,
   });
   return {
     source,

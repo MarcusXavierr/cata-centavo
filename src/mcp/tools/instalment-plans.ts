@@ -55,8 +55,7 @@ type CardSelectionOptions = {
 };
 
 type CardPlansOptions = {
-  readonly source: ReadySource;
-  readonly reader: TransactionReader;
+  readonly reader: Pick<TransactionReader, "bills" | "cardRows">;
   readonly account: Account;
   readonly closingDays: readonly ClosingDay[];
   readonly today: string;
@@ -94,9 +93,7 @@ export async function handleListInstalmentPlans(deps: ToolDeps, rawInput: unknow
 
   const today = todayIn(deps.clock);
   const closingDays = deps.closingDays?.list() ?? [];
-  const derivations = await Promise.all(
-    selection.cards.map((account) => plansForCard({ source, reader, account, closingDays, today })),
-  );
+  const derivations = selection.cards.map((account) => plansForCard({ reader, account, closingDays, today }));
   const response = serializeResponse({
     derivations,
     includeSettled: input.includeSettled,
@@ -177,10 +174,10 @@ function notACreditCard(log: Logger, startedAt: number, account: Account): CallT
 }
 
 /** One card's plans: its bills, the cycle currently open, and the rows it owns. */
-async function plansForCard(options: CardPlansOptions): Promise<CardPlans> {
-  const { source, reader, account, closingDays, today } = options;
+function plansForCard(options: CardPlansOptions): CardPlans {
+  const { reader, account, closingDays, today } = options;
   const { storedDay, balanceDueDate } = cycleBoundaries(account, closingDays);
-  const bills = await source.bank.getBills(account);
+  const bills = reader.bills(account.id) ?? [];
   const openCycle = identifyOpenCycle(bills, storedDay, balanceDueDate, today);
   const rows = reader.cardRows(account.id);
   const derivation = deriveInstalmentPlans({

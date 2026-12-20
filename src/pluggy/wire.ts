@@ -146,6 +146,13 @@ const BILL_AMOUNT = z.object({
   amount: z.number(),
 });
 
+/** One payment a bill lists. `paymentMode` is open: Pluggy documents no closed set. */
+const BILL_PAYMENT = BILL_AMOUNT.extend({
+  id: z.string().nullish(),
+  paymentDate: z.string().nullish(),
+  paymentMode: z.string().nullish(),
+});
+
 /** The raw `GET /bills?accountId=` body for one credit-card statement. */
 export const BILL = z.object({
   id: z.string(),
@@ -157,7 +164,7 @@ export const BILL = z.object({
   minimumPaymentAmount: z.number().nullish(),
   allowsInstallments: z.boolean().nullish(),
   financeCharges: z.array(BILL_AMOUNT),
-  payments: z.array(BILL_AMOUNT),
+  payments: z.array(BILL_PAYMENT),
 });
 
 export type WireBill = z.infer<typeof BILL>;

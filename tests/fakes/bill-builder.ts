@@ -32,6 +32,7 @@ export function bill(overrides: Partial<Bill> = {}): Bill {
     financeChargesCents: 0,
     paymentsCents: 0,
     paymentCount: 0,
+    payments: [],
     ...overrides,
   };
 }

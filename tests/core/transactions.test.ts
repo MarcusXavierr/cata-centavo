@@ -10,6 +10,7 @@ import { toFailure, AuthError } from "../../src/pluggy/errors.ts";
 import { account, connection, fakeBank, type FakeBank, type FakeBankOptions } from "../fakes/fake-bank.ts";
 import { fakeLogger } from "../fakes/fake-logger.ts";
 import { tx } from "../fakes/transaction-builder.ts";
+import { bill } from "../fakes/bill-builder.ts";
 
 const WIDE_FILTER: TransactionFilter = { accountIds: ["acc-1"], from: "2000-01-01", to: "2100-01-01" };
 const INITIAL_UPDATE = "2026-07-26T12:00:00.000Z";
@@ -183,5 +184,125 @@ describe("createTransactionReader", () => {
     await reader.load(["conn-1", "conn-2"]);
 
     assert.ok(store.query(WIDE_FILTER).length > 0);
+  });
+});
+
+describe("the walk keeps each card's bills", () => {
+  const CARD_BILL = bill({ id: "bill-card-1", payments: [{ id: "pay-1", amountCents: 12_000, date: "2026-07-05", mode: "PIX" }] });
+
+  type BillWalkOptions = { readonly lastUpdatedAt?: string | null; readonly billsFail?: boolean };
+
+  function billWalk(options: BillWalkOptions = {}) {
+    let stamp: string | null = INITIAL_UPDATE;
+    if (options.lastUpdatedAt !== undefined) {
+      stamp = options.lastUpdatedAt;
+    }
+    const checking = account("acc-1", { connectionId: "conn-1", lastUpdatedAt: dateOrNull(stamp) });
+    const cards = ["card-1", "card-2"].map((id) => account(id, { connectionId: "conn-1", type: "CREDIT", subtype: "CREDIT_CARD", lastUpdatedAt: dateOrNull(stamp) }));
+    const bank = fakeBank({
+      connections: [connection("conn-1", { lastUpdatedAt: dateOrNull(stamp) })],
+      accounts: { "conn-1": [checking, ...cards] },
+      transactions: { "card-1": [tx({ id: "card-row", accountId: "card-1", accountType: "CREDIT", accountSubtype: "CREDIT_CARD" })] },
+      bills: { "card-1": [CARD_BILL] },
+    });
+    let billsFail = options.billsFail === true;
+    const originalGetBills = bank.getBills;
+    bank.getBills = async (candidate) => {
+      if (billsFail && candidate.id === "card-1") {
+        (bank.calls as string[]).push(`bills:${candidate.id}`);
+        throw new Error("bills failed");
+      }
+      return originalGetBills(candidate);
+    };
+    const log = fakeLogger();
+    const store = createTransactionStore(openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" }), fakeLogger());
+    const reader = createTransactionReader({ bank, store, toFailure, log, clock: { now: () => new Date() } });
+    const setStamp = (value: string | null): void => {
+      for (const candidate of [checking, ...cards]) {
+        Object.assign(candidate, { lastUpdatedAt: dateOrNull(value) });
+      }
+    };
+    return { reader, bank, log, setStamp, failBills: (fail: boolean) => { billsFail = fail; } };
+  }
+
+  function callsSince(bank: FakeBank, from: number): readonly string[] {
+    return bank.calls.slice(from).filter((call) => call.startsWith("bills:") || call.startsWith("transactions:")).sort();
+  }
+
+  it("asks each card for its bills once on a cold cache, and never a checking account", async () => {
+    const { reader, bank } = billWalk();
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(bank.calls.filter((call) => call.startsWith("bills:")).sort(), ["bills:card-1", "bills:card-2"]);
+    assert.deepEqual(reader.bills("card-1"), [CARD_BILL]);
+    assert.deepEqual(reader.bills("card-2"), []);
+  });
+
+  it("asks for nothing on a warm cache", async () => {
+    const { reader, bank } = billWalk();
+    await reader.load(["conn-1"]);
+    const before = bank.calls.length;
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(callsSince(bank, before), []);
+  });
+
+  it("saves the card's transactions when its bills fail, logs a warning and leaves the bills unsaved", async () => {
+    const { reader, log } = billWalk({ billsFail: true });
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(reader.query({ accountIds: ["card-1"], from: "2000-01-01", to: "2100-01-01" }).map(({ id }) => id), ["card-row"]);
+    assert.equal(reader.bills("card-1"), null);
+    assert.deepEqual(reader.bills("card-2"), []);
+    const warning = log.lines.find((line) => line.level === "warn");
+    assert.equal(warning?.message, "Bills refresh failed; keeping the last saved bills");
+    assert.equal(warning?.fields["accountId"], "card-1");
+  });
+
+  it("retries only the failed bills on the next load", async () => {
+    const { reader, bank, failBills } = billWalk({ billsFail: true });
+    await reader.load(["conn-1"]);
+    failBills(false);
+    const before = bank.calls.length;
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(callsSince(bank, before), ["bills:card-1"]);
+    assert.deepEqual(reader.bills("card-1"), [CARD_BILL]);
+  });
+
+  it("keeps the last saved bills when a later refresh fails", async () => {
+    const { reader, failBills, setStamp } = billWalk();
+    await reader.load(["conn-1"]);
+    failBills(true);
+    setStamp("2026-07-27T12:00:00.000Z");
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(reader.bills("card-1"), [CARD_BILL]);
+  });
+
+  it("refreshes transactions and bills when the update time is newer", async () => {
+    const { reader, bank, setStamp } = billWalk();
+    await reader.load(["conn-1"]);
+    setStamp("2026-07-27T12:00:00.000Z");
+    const before = bank.calls.length;
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(callsSince(bank, before), ["bills:card-1", "bills:card-2", "transactions:acc-1", "transactions:card-1", "transactions:card-2"]);
+  });
+
+  it("refreshes transactions and bills every time when the update time is unknown", async () => {
+    const { reader, bank } = billWalk({ lastUpdatedAt: null });
+    await reader.load(["conn-1"]);
+    const before = bank.calls.length;
+
+    await reader.load(["conn-1"]);
+
+    assert.deepEqual(callsSince(bank, before), ["bills:card-1", "bills:card-2", "transactions:acc-1", "transactions:card-1", "transactions:card-2"]);
   });
 });
