@@ -1,5 +1,5 @@
 import { ACCOUNT_TYPES, type Account, type CreditDetails } from "../core/account.ts";
-import type { Bill } from "../core/bill.ts";
+import type { Bill, BillPayment } from "../core/bill.ts";
 import type { Connection, Consent } from "../core/contracts.ts";
 import type { InvestmentPosition } from "../core/investment.ts";
 import { ResponseShapeError } from "./errors.ts";
@@ -122,6 +122,16 @@ export function toBill(bill: WireBill, account: Account): Bill {
     financeChargesCents: sumAmounts(bill.financeCharges),
     paymentsCents: sumAmounts(bill.payments),
     paymentCount: bill.payments.length,
+    payments: bill.payments.map(toBillPayment),
+  };
+}
+
+function toBillPayment(payment: WireBill["payments"][number]): BillPayment {
+  return {
+    id: payment.id ?? null,
+    amountCents: toCents(payment.amount),
+    date: utcDayOrNull(payment.paymentDate),
+    mode: payment.paymentMode ?? null,
   };
 }
 

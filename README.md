@@ -127,7 +127,7 @@ Money you put into an investment or a savings pot (a caixinha) is reported as sa
 
 Below the 22 groups, Pluggy often sends something finer, such as "Delivery de alimentos" under Food and drinks or "Táxi e transporte privado urbano" under Transportation. Those subcategories show up next to the group on every transaction, and you can filter on them, group by them and correct a transaction to one. When Pluggy goes quiet, the merchant-code fallback also reaches a subcategory, but only for codes where the evidence clearly agrees. A subcategory total can miss rows Pluggy left at the group level, and the tools say how many when that happens.
 
-One side effect on what counts as spending: a credit card bill payment you recategorize counts as spending again, and anything you correct to "Pagamento de cartão de crédito" is left out, the same as a bill payment Pluggy recognized. A card bill payment is recognized by matching it to the connected card: the debit in your checking account and the credit on the card, same amount, at most three days apart, both stay out of the totals whatever the bank calls them. A payment to a card you haven't connected keeps counting, because it is the only record of that spending.
+One side effect on what counts as spending: a credit card bill payment you recategorize counts as spending again, and anything you correct to "Pagamento de cartão de crédito" is left out, the same as a bill payment Pluggy recognized. A card bill payment is recognized by matching it to the connected card: the debit in your checking account and the credit on the card, same amount, at most three days apart, both stay out of the totals whatever the bank calls them. A payment to a card you haven't connected keeps counting, because it is the only record of that spending. A card credit that the card's own bill lists as a payment is left out too, even when the account that paid it isn't connected. Refunds still count as income.
 
 ## Spending groups
 
@@ -162,11 +162,12 @@ Pluggy can't tell you whose the other cards are, so you name them once: "Cartão
 - Pluggy sent no merchant identity on any transaction measured in December 2026, so a transaction's `merchant` (registered name, CNPJ, CNAE) only shows up if that changes. The bank's raw description matched the normal description on every row, so `descriptionRaw` rarely appears either: it is shown only when the two differ.
 - Pluggy doesn't say whose a card is, or whether a card that isn't the holder's is an additional physical card or a virtual one. Its list of additional cards is wrong both ways, so it isn't used. Name the card with `saveCard`; a reissued card can join the same name. A bank that sends no card numbers puts all of that account's spending in "sem cartão".
 - A loan says how much the next instalment is, but not when it falls due. The bank sends no such date, so `getLoans` gives the contract's end date and the next amount rather than a date it worked out itself. A CET of zero means the bank did not report one, and it comes back as unknown, not as free credit. Loans are also left out of `getBalance` for now.
+- Some banks don't list payments on their bills. On those cards, a bill paid from an account you haven't connected still counts as income until you correct it.
 
 ## Tools
 
 **Accounts and balances**
-- `getAccounts`: lists every account across your configured connections, with balances and credit card limits.
+- `getAccounts`: lists every account across your configured connections, with balances, credit card limits and whose each account is: `person` (PF) or `company` (PJ).
 - `getBalance`: consolidated cash and credit-used figures across all connections, reported separately because they are not the same kind of number.
 - `getBalanceByAccount`: the current figures and details for one account.
 

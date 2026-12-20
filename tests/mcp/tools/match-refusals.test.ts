@@ -36,6 +36,8 @@ function recordingDeps(): Recording {
     cardRows: () => [],
     dataThrough: () => new Map(),
     cardsSeen: () => [],
+    bills: () => null,
+    billPayments: () => [],
   };
   const source = fakeSource({ connections: [connection("conn-1")], accounts: { "conn-1": [account("acc-1")] } });
   const namedCards = source.namedCards ?? null;

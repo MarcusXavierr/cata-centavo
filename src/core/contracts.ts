@@ -7,7 +7,7 @@
  */
 
 import type { Account } from "./account.ts";
-import type { Bill } from "./bill.ts";
+import type { Bill, ListedBillPayment } from "./bill.ts";
 import type { CardMember, CardType, NamedCard } from "./cards.ts";
 import type { TaxonomyId } from "./taxonomy-tree.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
@@ -139,6 +139,8 @@ export type OwnerIdentity = {
   /** Digits only. */
   readonly document: string | null;
   readonly documentType: string | null;
+  /** Digits only. A company connection's CNPJ, while `document` names the person behind it (ADR-0024). */
+  readonly taxNumber: string | null;
 };
 
 
@@ -204,6 +206,21 @@ export type TransactionStore = {
   cardsSeen(accountIds: readonly string[]): readonly CardSeen[];
   /** Stores the owner's CPF for one connection; rows carrying it derive as self-transfers. */
   rememberOwner(connectionId: string, document: string): void;
+  /** When one card's bills were last saved: same contract as `syncedLastUpdatedAt` (ADR-0022). */
+  syncedBillsAt(accountId: string): string | null | undefined;
+  /** Replaces one card's bills and their payments, and stamps them, all or nothing. */
+  replaceBills(accountId: string, bills: readonly Bill[], lastUpdatedAt: string | null): void;
+  /** One card's bills in the bank's order; `null` when they were never saved. */
+  bills(accountId: string): readonly Bill[] | null;
+  /** The dated payments the cached bills of `accountIds` list inside `[from, to]`. */
+  billPayments(filter: BillPaymentFilter): readonly ListedBillPayment[];
+};
+
+/** Which cached bill payments a read selects: those cards, payment dates inside `[from, to]`. */
+export type BillPaymentFilter = {
+  readonly accountIds: readonly string[];
+  readonly from: string;
+  readonly to: string;
 };
 
 /** The category writes `data.db` accepts. Both are retroactive by construction. */

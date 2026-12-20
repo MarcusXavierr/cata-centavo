@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type { Account } from "../../../src/core/account.ts";
+import type { Bill } from "../../../src/core/bill.ts";
 import type { ClosingDayStore } from "../../../src/core/contracts.ts";
 import type { DerivedTransaction } from "../../../src/core/transaction.ts";
 import type { LoadResult, TransactionReader } from "../../../src/core/transactions.ts";
@@ -36,6 +37,12 @@ function payload(result: CallToolResult): PlanPayload {
 }
 
 
+/** The bills `setup()` gives the bank, served by the reader as cached. */
+const SETUP_BILLS: Readonly<Record<string, readonly Bill[]>> = {
+  "card-a": [bill({ id: "closed-a", closingDate: "2026-07-08", dueDate: "2026-07-15" })],
+  "card-b": [],
+};
+
 type ReaderFixture = {
   readonly reader: TransactionReader;
   readonly loadCalls: string[][];
@@ -45,8 +52,10 @@ function readerFixture(
   accounts: readonly Account[],
   rowsByAccount: Readonly<Record<string, readonly DerivedTransaction[]>>,
   unavailable: LoadResult["unavailable"] = [],
-  dataThrough: ReadonlyMap<string, string> = new Map(),
+  cache: { readonly dataThrough?: ReadonlyMap<string, string>; readonly bills?: Readonly<Record<string, readonly Bill[]>> } = {},
 ): ReaderFixture {
+  const dataThrough = cache.dataThrough ?? new Map<string, string>();
+  const bills = cache.bills ?? SETUP_BILLS;
   const loadCalls: string[][] = [];
   const rowCalls: string[] = [];
   return {
@@ -69,6 +78,8 @@ function readerFixture(
       },
       dataThrough: () => dataThrough,
       cardsSeen: () => [],
+      bills: (accountId) => bills[accountId] ?? [],
+      billPayments: () => [],
     },
   };
 }
@@ -133,7 +144,7 @@ function setup(): {
   const source = fakeSource({
     connections: [connection("conn-a"), connection("conn-b")],
     accounts: { "conn-a": [cardA, bankAccount], "conn-b": [cardB] },
-    bills: { "card-a": [bill({ id: "closed-a", closingDate: "2026-07-08", dueDate: "2026-07-15" })], "card-b": [] },
+    bills: SETUP_BILLS,
   });
   const rows = {
     "card-a": [...cardRows("card-a", "conn-a", "OPEN"), ...cardRows("card-a", "conn-a", "SETTLED", "closed-a")],
@@ -236,7 +247,7 @@ describe("listInstalmentPlans serialization and totals", () => {
       fixture.cards,
       { "card-a": rows },
       [],
-      new Map([["conn-a", "2026-07-08"]]),
+      { dataThrough: new Map([["conn-a", "2026-07-08"]]) },
     );
 
     const result = await handleListInstalmentPlans(depsWith(fixture.source, reader.reader), { accountId: "card-a" });
@@ -331,7 +342,7 @@ describe("listInstalmentPlans serialization and totals", () => {
       accounts: { "conn-b": [card] },
       bills: { "card-b": [] },
     });
-    const reader = readerFixture([card], { "card-b": cardRows("card-b", "conn-b", "OTHER") });
+    const reader = readerFixture([card], { "card-b": cardRows("card-b", "conn-b", "OTHER") }, [], { bills: { "card-b": [] } });
     const result = await handleListInstalmentPlans(depsWith(source, reader.reader), { accountId: "card-b" });
     const response = payload(result);
 
@@ -356,10 +367,11 @@ describe("listInstalmentPlans serialization and totals", () => {
         holderLastFour: null,
       },
     });
+    const cardBills = { "card-r": [bill({ id: "closed-r", closingDate: "2026-07-08", dueDate: "2026-07-15" })] };
     const source = fakeSource({
       connections: [connection("conn-r")],
       accounts: { "conn-r": [card] },
-      bills: { "card-r": [bill({ id: "closed-r", closingDate: "2026-07-08", dueDate: "2026-07-15" })] },
+      bills: cardBills,
     });
     const rows = [
       derived({
@@ -393,7 +405,7 @@ describe("listInstalmentPlans serialization and totals", () => {
         purchaseDate: "2026-05-28T01:01:01.000Z",
       }),
     ];
-    const reader = readerFixture([card], { "card-r": rows });
+    const reader = readerFixture([card], { "card-r": rows }, [], { bills: cardBills });
 
     const result = await handleListInstalmentPlans(
       depsWith(source, reader.reader),

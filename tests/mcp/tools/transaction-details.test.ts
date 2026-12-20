@@ -19,6 +19,8 @@ function depsWith(rows: readonly ReturnType<typeof derived>[]): ToolDeps {
     cardRows: () => [],
     dataThrough: () => new Map(),
     cardsSeen: () => [],
+    bills: () => null,
+    billPayments: () => [],
   };
   return { source, reader, writer: source.writer, clock: { now: () => new Date("2026-07-01T12:00:00.000Z") }, log: fakeLogger() };
 }

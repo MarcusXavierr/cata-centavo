@@ -32,6 +32,8 @@ export type FakeBankOptions = {
   readonly identities?: Readonly<Record<string, OwnerIdentity | null>>;
   /** Connections whose `getIdentity` rejects. */
   readonly unreachableIdentity?: readonly string[];
+  /** Card account ids whose `getBills` rejects as a 503 would; their transactions still answer. */
+  readonly unreachableBills?: readonly string[];
 };
 
 export type FakeBank = Bank & {
@@ -123,6 +125,9 @@ export function fakeBank(options: FakeBankOptions = {}): FakeBank {
     getBills: async (account) => {
       calls.push(`bills:${account.id}`);
       throwIfUnreachable(account.connectionId);
+      if (options.unreachableBills?.includes(account.id) === true) {
+        throw new Error(`bills for ${account.id} are unavailable`);
+      }
       return bills[account.id] ?? [];
     },
     getInvestments: async (connectionId) => {

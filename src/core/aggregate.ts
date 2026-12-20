@@ -25,9 +25,10 @@ export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
  * A row as the spending totals read it. A card row counted by bill carries the
  * month of the bill it landed on, and the month axis groups it there rather
  * than under its own date (ADR-0010). `billPayment` marks one side of a bill
- * payment of a connected card, stamped by the read (ADR-0018). `namedCard` is
- * the card the user named that the row was paid with, stamped by the read
- * from the user's named cards; only the card axis reads it (ADR-0023).
+ * payment of a connected card, or a card credit its own bill lists as a
+ * payment, stamped by the read (ADR-0018, ADR-0022). `namedCard` is the card
+ * the user named that the row was paid with, stamped by the read from the
+ * user's named cards; only the card axis reads it (ADR-0023).
  */
 export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string; readonly billPayment?: true; readonly namedCard?: NamedCardRef };
 

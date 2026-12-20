@@ -125,7 +125,7 @@ type ReadMonthsOptions = {
 async function readMonths(options: ReadMonthsOptions): Promise<readonly PreviewMonthTotal[]> {
   const { deps, prepared, accounts, months, today } = options;
   const cardsBy = prepared.input.cardsBy ?? CARDS_BY.date;
-  const cycles = await loadCycles({ cardsBy, ranges: months, input: {}, accounts, bank: prepared.source.bank, closingDays: deps.closingDays });
+  const cycles = loadCycles({ cardsBy, ranges: months, input: {}, accounts, reader: prepared.reader, closingDays: deps.closingDays });
   return months.map((month) => {
     const period = readSpendingPeriod({ reader: prepared.reader, input: { startDate: month.startDate, endDate: month.endDate, match: prepared.input.match }, accounts, cycles, today });
     const group = aggregate(period.rows, today, GROUP_BY.month).groups.find((candidate) => candidate.kind === "keyed" && candidate.key === month.month);
