@@ -1,13 +1,44 @@
 # Changelog
 
-## Unreleased
+## 0.6.0: 2026-12-20
 
 ### Features
+
+- **Spending by card** — `groupBy: "card"` on `summarizeTransactions` and `compareSpending`, one group per card.
+  - `ownCard: true` on the account holder's own card, read from the account number Pluggy sends
+  - Rows with no card number form one "sem cartão" group per account, so the groups still add up
+  - The top 20 cards listed, the rest folded into "Outros"
+  - In #63
+
+- **Named cards** — `saveCard`, `updateCard`, `deleteCard` and `listCards` give a card a name and a type once.
+  - A named card is one group under its name, however many numbers it has had
+  - `match` gains `cardLastFour` (`"none"` for rows without a number), `card` and `cardId`
+  - Names resolve when the query runs, so a saved group picks up a number added later
+  - A rename rewrites the saved groups that use it, a delete leaves them with a `problem`
+  - In #63
 
 - **Account holder** — `getAccounts` and `getBalanceByAccount` say whether each account is personal (`person`, PF) or a company's (`company`, PJ).
   - Read from the connection's identity, so cards get their connection's holder
   - Left out when the bank publishes no identity or the request fails
   - Nothing new stored, ADR-0024
+  - Added by @murillo-nahas in #61, thanks!
+
+### Bug Fixes
+
+- **Card bills paid from an unconnected account** — the card's credit no longer counts as received.
+  - Only when the card's own bill lists a payment of exactly that amount on the same day
+  - Each listed payment claims one credit at most, so a same-day refund of the same amount still counts
+  - Refunds and reversals the bill doesn't list stay in received, and a manual correction still wins
+  - In #62
+
+- **`getBills`** — refreshes its connection first, and refuses an unavailable one like `getBillSummary`.
+  - A card whose bills were never fetched returns an error instead of an empty list
+  - In #62
+
+### Notes
+
+- The first start after upgrading rebuilds `cache.db`, which now also keeps each card's bills, so the first call re-reads every connection's history from Pluggy. `data.db` gains two tables for named cards and keeps every correction, rule, closing day and spending group.
+- Received for a period you already asked about can be lower than in 0.5.0, by the card bill payments made from accounts that aren't connected.
 
 ## 0.5.0: 2026-12-17
 
