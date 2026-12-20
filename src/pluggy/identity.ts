@@ -7,7 +7,7 @@ import type { OwnerIdentity } from "../core/contracts.ts";
  * the owner's name, emails, phones, addresses, birth date, relations and bank
  * accounts; Zod strips every key not named here, so none of it reaches the
  * core, the cache or a log line (ADR-0008). `taxNumber` is where a company
- * connection names its CNPJ (ADR-0022).
+ * connection names its CNPJ (ADR-0024).
  */
 export const IDENTITY = z.object({
   document: z.string().nullish(),

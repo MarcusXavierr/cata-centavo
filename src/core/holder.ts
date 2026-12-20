@@ -17,7 +17,7 @@ const CNPJ_DIGITS = 14;
  *
  * A company connection reached through MeuPluggy names the person who
  * represents it in `document` and the company in `taxNumber`, so a CNPJ in
- * either field wins over the CPF (ADR-0022).
+ * either field wins over the CPF (ADR-0024).
  */
 export function holderOf(identity: OwnerIdentity | null): Holder | null {
   if (identity === null) {
