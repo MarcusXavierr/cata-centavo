@@ -15,7 +15,7 @@ export function creditCard(id: string): Account {
   return account(id, {
     type: "CREDIT",
     subtype: "CREDIT_CARD",
-    credit: { limitCents: 100_000, availableLimitCents: 80_000, balanceCloseDate: null, balanceDueDate: null, brand: "Mastercard" },
+    credit: { limitCents: 100_000, availableLimitCents: 80_000, balanceCloseDate: null, balanceDueDate: null, brand: "Mastercard", ownCardLastFour: null },
   });
 }
 

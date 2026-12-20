@@ -7,14 +7,6 @@ import { dayInMonth } from "./calendar.ts";
  * the facts its status reports about a month.
  */
 
-/**
- * The name two groups may not share: accents and case set aside, whitespace
- * collapsed, so "Délivery " and "delivery" are one name.
- */
-export function spendingGroupNameKey(name: string): string {
-  return name.normalize("NFD").replace(/[\u0300-\u036f]/gu, "").toLowerCase().replace(/\s+/gu, " ").trim();
-}
-
 /** A saved group's rows over the overlap window. */
 export type GroupRows = {
   readonly id: string;

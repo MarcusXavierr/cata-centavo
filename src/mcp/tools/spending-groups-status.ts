@@ -11,7 +11,8 @@ import { identifyPlans } from "../../core/instalment-identity.ts";
 import type { PlanGroup } from "../../core/instalment-grouping.ts";
 import { detectRecurringPayments, type RecurringPayment } from "../../core/recurring-payments.ts";
 import { projectMonth, scheduledIds, scheduledUpcoming, variableRest, type Projection } from "../../core/spending-projection.ts";
-import { bySeverity, byThisDay, largestRow, limitStatus, spendingGroupNameKey, vsAverage } from "../../core/spending-groups.ts";
+import { bySeverity, byThisDay, largestRow, limitStatus, vsAverage } from "../../core/spending-groups.ts";
+import { nameKey } from "../../core/name-key.ts";
 import type { TransactionMatch } from "../../core/transaction-match.ts";
 import type { DerivedTransaction } from "../../core/transaction.ts";
 import type { LoadResult, TransactionReader } from "../../core/transactions.ts";
@@ -20,7 +21,7 @@ import { finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { monthTotals, savedMatch, type MonthTotal } from "./spending-group-reads.ts";
 import { formatStatus, type GroupFacts, type GroupResult } from "./spending-groups-status-format.ts";
 import { resolveGroupStore } from "./spending-groups.ts";
-import { currencyError, messageOf, oneCurrency } from "./transaction-guards.ts";
+import { currencyError, knownCardsOf, messageOf, oneCurrency, type KnownCards } from "./transaction-guards.ts";
 import { validationMessage } from "./transaction-input.ts";
 
 export const GET_SPENDING_GROUPS_STATUS_DESCRIPTION = `Reports where every saved spending group stands this month (or a past month): what it spent, against its limit, against earlier months, in one call.
@@ -119,18 +120,19 @@ function requestOf(deps: ToolDeps, store: SpendingGroupStore, input: StatusInput
   if (input.groups === undefined) {
     return { ok: true, month, groups: saved };
   }
-  const byKey = new Map(saved.map((group) => [spendingGroupNameKey(group.name), group]));
-  const unknown = input.groups.find((name) => !byKey.has(spendingGroupNameKey(name)));
+  const byKey = new Map(saved.map((group) => [nameKey(group.name), group]));
+  const unknown = input.groups.find((name) => !byKey.has(nameKey(name)));
   if (unknown !== undefined) {
     return { ok: false, message: `No spending group named "${unknown}". Saved groups: ${saved.map(({ name }) => name).join(", ") || "none"}.` };
   }
-  return { ok: true, month, groups: saved.filter((group) => input.groups?.some((name) => spendingGroupNameKey(name) === spendingGroupNameKey(group.name))) };
+  return { ok: true, month, groups: saved.filter((group) => input.groups?.some((name) => nameKey(name) === nameKey(group.name))) };
 }
 
 /** What every group's evaluation shares, read once per call. */
 export type StatusContext = {
   readonly reader: TransactionReader;
   readonly accounts: readonly Account[];
+  readonly cards: KnownCards;
   readonly today: string;
   readonly month: string;
   readonly asOf: string;
@@ -167,6 +169,7 @@ function readContext(options: ContextOptions): StatusContext {
   return {
     reader,
     accounts,
+    cards: knownCardsOf(deps.namedCards),
     today,
     month,
     asOf,
@@ -194,16 +197,16 @@ function evaluateAll(context: StatusContext, groups: readonly StoredSpendingGrou
 }
 
 function severityKey(result: GroupResult): Parameters<typeof bySeverity>[0] {
-  const nameKey = spendingGroupNameKey(result.group.name);
+  const key = nameKey(result.group.name);
   if (!("facts" in result)) {
-    return { nameKey, spentCents: 0, limit: null, problem: true };
+    return { nameKey: key, spentCents: 0, limit: null, problem: true };
   }
-  return { nameKey, spentCents: result.facts.spentCents, limit: result.facts.limit, problem: false };
+  return { nameKey: key, spentCents: result.facts.spentCents, limit: result.facts.limit, problem: false };
 }
 
 function evaluate(context: StatusContext, group: StoredSpendingGroup): GroupResult {
   try {
-    const saved = savedMatch(group, context.accounts);
+    const saved = savedMatch(group, context);
     if (!saved.ok) {
       return { group, problem: saved.problem };
     }

@@ -2,7 +2,7 @@ import { collectAccounts, type UnavailableConnection } from "./accounts.ts";
 import { ACCOUNT_TYPES, type Account } from "./account.ts";
 import type { Bill, ListedBillPayment } from "./bill.ts";
 import type {
-  Bank, BankFailure, BillPaymentFilter, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore,
+  Bank, BankFailure, BillPaymentFilter, CardSeen, Clock, FlaggedTransaction, Logger, TransactionFilter, TransactionStore,
 } from "./contracts.ts";
 import type { TransactionMatch } from "./transaction-match.ts";
 import { ownerLookup, type OwnerOf } from "./owner.ts";
@@ -31,6 +31,8 @@ export type TransactionReader = {
   flagMatch(filter: TransactionFilter, match: TransactionMatch): readonly FlaggedTransaction[];
   cardRows(accountId: string): readonly DerivedTransaction[];
   dataThrough(accountIds: readonly string[], today: string): ReadonlyMap<string, string>;
+  /** The card numbers the cache holds for `accountIds`; see `TransactionStore.cardsSeen`. */
+  cardsSeen(accountIds: readonly string[]): readonly CardSeen[];
   /** One card's bills as the walk last saved them; `null` when the bank never answered for them. */
   bills(accountId: string): readonly Bill[] | null;
   /** The dated payments the cached bills list (ADR-0022). */
@@ -52,6 +54,7 @@ export function createTransactionReader(options: TransactionReaderOptions): Tran
     flagMatch: (filter, match) => options.store.flagMatch(filter, match),
     cardRows: (accountId) => options.store.cardRows(accountId),
     dataThrough: (accountIds, today) => options.store.dataThrough(accountIds, today),
+    cardsSeen: (accountIds) => options.store.cardsSeen(accountIds),
     bills: (accountId) => options.store.bills(accountId),
     billPayments: (filter) => options.store.billPayments(filter),
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { account, threeConnections } from "../../fakes/fake-bank.ts";
+import { account, connection, threeConnections } from "../../fakes/fake-bank.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
 import { fakeSource } from "../../fakes/fake-source.ts";
 import type { Source } from "../../../src/mcp/source.ts";
@@ -96,6 +96,26 @@ describe("MCP account tools", () => {
       assert.doesNotMatch(message(result), /balance/i);
     });
   }
+
+  it("keeps the own card's last four out of getAccounts", async () => {
+    const card = account("card-h", {
+      type: "CREDIT",
+      subtype: "CREDIT_CARD",
+      credit: { limitCents: 100_000, availableLimitCents: 80_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa", ownCardLastFour: "9999" },
+    });
+    const source = fakeSource({ connections: [connection("conn-1")], accounts: { "conn-1": [card] } });
+
+    const result = await handleGetAccounts(deps(source, log));
+
+    assert.deepEqual(payload(result), {
+      accounts: [{
+        id: "card-h", connectionId: "conn-1", institution: "Nubank", name: "Account card-h", type: "CREDIT", subtype: "CREDIT_CARD",
+        usedCredit: "123.45", currency: "BRL", lastUpdatedAt: "2026-07-25T09:00:00.000Z",
+        credit: { limit: "1000.00", availableLimit: "800.00", brand: "Visa" },
+      }],
+      unavailable: [],
+    });
+  });
 
   it("lists every account with the unavailable connections named", async () => {
     const source = fakeSource({ unreachable: { "conn-2": new Error("Nubank is unavailable") } });

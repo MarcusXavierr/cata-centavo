@@ -225,6 +225,14 @@ describe("listSpendingGroups", () => {
     assert.ok(!("problem" in (groups[1] ?? {})));
   });
 
+  it("shows a saved group naming a card no saved card has with a problem", async () => {
+    const deps = depsOf();
+    deps.source.db.prepare(`INSERT INTO userdata.spending_groups (id, name, name_key, purpose, match_json, monthly_limit_cents, created_at, updated_at)
+      VALUES ('grp_card', 'Ana', 'ana', 'p', '{"any":[{"card":"cartao da ana"}]}', NULL, 'then', 'then')`).run();
+    const groups = await listed(deps);
+    assert.equal(groups[0]?.["problem"], "match.any.0.card is not a named card; listCards shows them");
+  });
+
   it("says the storage is unavailable when the source has none", async () => {
     const deps = depsOf();
     const result = await handleListSpendingGroups({ ...deps, spendingGroups: null });

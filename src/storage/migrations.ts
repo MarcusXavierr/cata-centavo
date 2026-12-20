@@ -205,12 +205,12 @@ export const CACHE_MIGRATIONS: readonly Migration[] = [
 ];
 
 /**
- * Never dropped: overrides, rules, closing days and spending groups live here
- * (§10). `match_json` is the normalized match (ADR-0015). A grammar change
+ * Never dropped: overrides, rules, closing days, spending groups and named
+ * cards live here (§10). `match_json` is the normalized match (ADR-0015). A grammar change
  * that would refuse a stored match ships with a DATA migration that rewrites
  * it (ADR-0019).
  *
- * Uniqueness is an inline column constraint, never a separate `CREATE UNIQUE
+ * Uniqueness is an inline column or table constraint, never a separate `CREATE UNIQUE
  * INDEX`: an in-memory cache replays these statements with `CREATE TABLE `
  * rewritten to `CREATE TABLE userdata.`, and an index would land on `main`.
  */
@@ -275,6 +275,26 @@ export const DATA_MIGRATIONS: readonly Migration[] = [
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+    `,
+  },
+  {
+    to: 5,
+    up: `
+      CREATE TABLE named_cards (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE named_card_members (
+        account_id TEXT NOT NULL,
+        last_four TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        PRIMARY KEY (account_id, last_four)
+      ) WITHOUT ROWID;
     `,
   },
 ];

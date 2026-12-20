@@ -1,3 +1,4 @@
+import { cardBucketKey, type NamedCardRef } from "./cards.ts";
 import { isManualCategory } from "./category-source.ts";
 import { capGroups, GROUP_CAP, type GroupState, type TransactionGroup } from "./group-cap.ts";
 import { isInvestment, isSavingsPot } from "./money-kept.ts";
@@ -15,6 +16,7 @@ export const GROUP_BY = {
   counterparty: "counterparty",
   account: "account",
   subcategory: "subcategory",
+  card: "card",
 } as const;
 
 export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
@@ -24,9 +26,11 @@ export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
  * month of the bill it landed on, and the month axis groups it there rather
  * than under its own date (ADR-0010). `billPayment` marks one side of a bill
  * payment of a connected card, or a card credit its own bill lists as a
- * payment, stamped by the read (ADR-0018, ADR-0022).
+ * payment, stamped by the read (ADR-0018, ADR-0022). `namedCard` is the card
+ * the user named that the row was paid with, stamped by the read from the
+ * user's named cards; only the card axis reads it (ADR-0023).
  */
-export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string; readonly billPayment?: true };
+export type CountedTransaction = DerivedTransaction & { readonly billMonth?: string; readonly billPayment?: true; readonly namedCard?: NamedCardRef };
 
 /** Money put into investments or savings pots, and money taken back out, both as magnitudes (ADR-0013). */
 export type Saved = { readonly depositedCents: number; readonly withdrawnCents: number };
@@ -65,6 +69,8 @@ const AXES: Readonly<Record<GroupBy, Axis>> = {
   account: { key: (row) => row.accountId, name: unnamed, compare: bySpending, capped: false },
   // A row without a subcategory keys on its group, one bucket per parent, so the groups still add up (ADR-0011).
   subcategory: { key: (row) => row.subcategory ?? row.category, name: unnamed, compare: byMagnitude, capped: false },
+  // A named card, else account + last four; a row without a number keys on its account's "sem cartão" bucket (ADR-0023).
+  card: { key: cardBucketKey, name: unnamed, compare: bySpending, capped: true },
 };
 
 export type Classification = "upcoming" | "saved" | "excluded" | "spent" | "received" | "zero";
@@ -143,7 +149,7 @@ export function groupRows(rows: readonly CountedTransaction[], today: string, gr
   };
 }
 
-/** How many groups an axis lists before the rest fold into "Outros": the cap for merchants and counterparties, no limit otherwise. */
+/** How many groups an axis lists before the rest fold into "Outros": the cap for merchants, counterparties and cards, no limit otherwise. */
 export function groupLimit(groupBy: GroupBy): number {
   if (AXES[groupBy].capped) {
     return GROUP_CAP;

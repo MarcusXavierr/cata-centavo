@@ -77,13 +77,13 @@ describe("the category tree seed", () => {
 });
 
 describe("DATA_MIGRATIONS", () => {
-  it("creates the six tables the user's data lives in", () => {
+  it("creates the eight tables the user's data lives in", () => {
     const db = openDatabase({ path: ":memory:", migrations: DATA_MIGRATIONS, policy: "migrate" });
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all()
       .map((r) => String(r["name"]));
-    assert.deepEqual(tables, ["card_closing_day", "category_overrides", "category_snapshot", "counterparty_categories", "owner_documents", "spending_groups"]);
+    assert.deepEqual(tables, ["card_closing_day", "category_overrides", "category_snapshot", "counterparty_categories", "named_card_members", "named_cards", "owner_documents", "spending_groups"]);
     db.close();
   });
 
@@ -96,7 +96,7 @@ describe("DATA_MIGRATIONS", () => {
     db.close();
   });
 
-  it("migrates a data file at 3 to 4 and keeps the user's closing days", () => {
+  it("migrates a data file at 3 to the latest version and keeps the user's closing days", () => {
     const { dir, path } = scratch();
     try {
       stampAt(path("data.db"), DATA_MIGRATIONS, 3, `
@@ -105,13 +105,50 @@ describe("DATA_MIGRATIONS", () => {
 
       const db = openDatabase({ path: path("data.db"), migrations: DATA_MIGRATIONS, policy: "migrate" });
 
-      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 4);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 5);
       assert.deepEqual({ ...db.prepare("SELECT account_id, day FROM card_closing_day").get() }, { account_id: "card-1", day: 8 });
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM spending_groups").get()?.["n"], 0);
       db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("DATA migration 5: named cards", () => {
+  it("migrates a data file at 4 to 5 and keeps the spending groups, corrections and closing days", () => {
+    const { dir, path } = scratch();
+    try {
+      stampAt(path("data.db"), DATA_MIGRATIONS, 4, `
+        INSERT INTO spending_groups (id, name, name_key, purpose, match_json, monthly_limit_cents, created_at, updated_at)
+          VALUES ('grp_aaaaaaaaaaaa', 'Delivery', 'delivery', 'p', '{"any":[{"regex":"ifood"}]}', 30000, 'then', 'then');
+        INSERT INTO category_overrides (transaction_id, category, created_at) VALUES ('t-1', '07000000', 'then');
+        INSERT INTO card_closing_day (account_id, day, created_at, updated_at) VALUES ('card-1', 8, 'then', 'then');
+      `);
+
+      const db = openDatabase({ path: path("data.db"), migrations: DATA_MIGRATIONS, policy: "migrate" });
+
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 5);
+      assert.deepEqual({ ...db.prepare("SELECT id, name, match_json, monthly_limit_cents FROM spending_groups").get() }, { id: "grp_aaaaaaaaaaaa", name: "Delivery", match_json: '{"any":[{"regex":"ifood"}]}', monthly_limit_cents: 30000 });
+      assert.deepEqual({ ...db.prepare("SELECT transaction_id, category FROM category_overrides").get() }, { transaction_id: "t-1", category: "07000000" });
+      assert.deepEqual({ ...db.prepare("SELECT account_id, day FROM card_closing_day").get() }, { account_id: "card-1", day: 8 });
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM named_cards").get()?.["n"], 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM named_card_members").get()?.["n"], 0);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives an in-memory cache both tables under userdata, with a unique name key and one owner per card number", () => {
+    const db = openDatabase({ path: ":memory:", migrations: CACHE_MIGRATIONS, policy: "rebuild" });
+    const card = db.prepare("INSERT INTO userdata.named_cards (id, name, name_key, type, created_at, updated_at) VALUES (?, ?, 'cartao da ana', 'adicional', 'now', 'now')");
+    card.run("card_aaaaaaaaaaaa", "Cartão da Ana");
+    assert.throws(() => card.run("card_bbbbbbbbbbbb", "cartao da ana"), /UNIQUE/u);
+    const member = db.prepare("INSERT INTO userdata.named_card_members (account_id, last_four, card_id) VALUES ('card-a', '2222', ?)");
+    member.run("card_aaaaaaaaaaaa");
+    assert.throws(() => member.run("card_bbbbbbbbbbbb"), /UNIQUE|PRIMARY KEY/u);
+    db.close();
   });
 });
 
@@ -222,7 +259,7 @@ describe("credits changed meaning (payer, not receiver)", () => {
 
       const db = openDatabase({ path: path("data.db"), migrations: DATA_MIGRATIONS, policy: "migrate" });
 
-      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 4);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 5);
       assert.deepEqual({ ...db.prepare("SELECT transaction_id, category FROM category_overrides").get() }, { transaction_id: "t-1", category: "07000000" });
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM owner_documents").get()?.["n"], 0);
       db.close();

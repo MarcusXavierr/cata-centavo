@@ -18,6 +18,7 @@ function depsWith(rows: readonly ReturnType<typeof derived>[]): ToolDeps {
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map(),
+    cardsSeen: () => [],
     bills: () => null,
     billPayments: () => [],
   };

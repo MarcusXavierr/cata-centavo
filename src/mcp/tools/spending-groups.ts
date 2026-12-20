@@ -7,7 +7,8 @@ import { aggregate } from "../../core/aggregate.ts";
 import { previewMonths, type PreviewMonth } from "../../core/calendar.ts";
 import type { Logger, SpendingGroupFields, SpendingGroupStore, StoredSpendingGroup } from "../../core/contracts.ts";
 import { todayIn } from "../../core/date.ts";
-import { overlapWith, spendingGroupNameKey } from "../../core/spending-groups.ts";
+import { nameKey } from "../../core/name-key.ts";
+import { overlapWith } from "../../core/spending-groups.ts";
 import { normalizeMatch, type RawTransactionMatch, type TransactionMatch } from "../../core/transaction-match.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
 import { toDecimal } from "../format.ts";
@@ -16,7 +17,7 @@ import { MATCH_DESCRIPTION, matchInput } from "./match-input.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
 import { monthTotals, savedMatch, type SavedMatch } from "./spending-group-reads.ts";
 import { readSpendingPeriod } from "./spending-period.ts";
-import { messageOf, spendingGuards } from "./transaction-guards.ts";
+import { knownCardsOf, messageOf, spendingGuards, type KnownCards } from "./transaction-guards.ts";
 import { validationMessage } from "./transaction-input.ts";
 
 export const SAVE_SPENDING_GROUP_DESCRIPTION = `Saves a spending group: a name, what it is for, a \`match\` that says which transactions count, and an optional monthly limit, kept in the user's own data and never lost when the cache is rebuilt.
@@ -142,7 +143,7 @@ async function loadFor(deps: ToolDeps, ready: Ready, match: RawTransactionMatch)
     return { ok: false, result: finishToolError(ready.log, ready.startedAt, "Transaction reader is unavailable.", { outcome: "reader-unavailable" }) };
   }
   const loaded = await deps.reader.load(ready.source.connections);
-  const guards = spendingGuards(ready.log, ready.startedAt, loaded, match);
+  const guards = spendingGuards(ready.log, ready.startedAt, loaded, { match, cards: knownCardsOf(deps.namedCards) });
   if (!guards.ok) {
     return guards;
   }
@@ -151,7 +152,7 @@ async function loadFor(deps: ToolDeps, ready: Ready, match: RawTransactionMatch)
 
 /** A refusal naming the group that already has a name, or `null` when the name is free (or is `id`'s own). */
 function nameTaken(ready: Ready, name: string, id: string | null): CallToolResult | null {
-  const existing = ready.store.byNameKey(spendingGroupNameKey(name));
+  const existing = ready.store.byNameKey(nameKey(name));
   if (existing === null || existing.id === id) {
     return null;
   }
@@ -184,14 +185,14 @@ async function save(deps: ToolDeps, ready: Ready, input: SaveInput): Promise<Cal
   }
   const match = normalizeMatch(input.match);
   if (input.force !== true) {
-    const overlap = findOverlap({ reader: loaded.reader, store: ready.store, accounts: loaded.accounts, match, today: todayIn(deps.clock) });
+    const overlap = findOverlap({ reader: loaded.reader, store: ready.store, accounts: loaded.accounts, match, cards: knownCardsOf(deps.namedCards), today: todayIn(deps.clock) });
     if (overlap !== null) {
       return textResult({ created: false, overlapsWith: overlap });
     }
   }
   const stored = ready.store.insert({
     name: input.name,
-    nameKey: spendingGroupNameKey(input.name),
+    nameKey: nameKey(input.name),
     purpose: input.purpose,
     matchJson: JSON.stringify(match),
     monthlyLimitCents: input.monthlyLimitCents ?? null,
@@ -205,6 +206,7 @@ type OverlapOptions = {
   readonly store: SpendingGroupStore;
   readonly accounts: readonly Account[];
   readonly match: TransactionMatch;
+  readonly cards: KnownCards;
   readonly today: string;
 };
 
@@ -214,13 +216,13 @@ type OverlapOptions = {
  * cannot be the one the user meant to reuse.
  */
 function findOverlap(options: OverlapOptions): Readonly<Record<string, unknown>> | null {
-  const { reader, store, accounts, match, today } = options;
+  const { reader, store, accounts, match, cards, today } = options;
   const months = previewMonths(today);
   const window = { startDate: months[0]?.startDate ?? today, endDate: months.at(-1)?.endDate ?? today };
   const rowsOf = (groupMatch: TransactionMatch) => readSpendingPeriod({ reader, input: { ...window, match: groupMatch }, accounts, cycles: null, today }).rows;
   const newRows = rowsOf(match);
   const existing = store.list().flatMap((group) => {
-    const saved = savedMatch(group, accounts);
+    const saved = savedMatch(group, { accounts, cards });
     if (!saved.ok) {
       return [];
     }
@@ -270,7 +272,7 @@ async function update(options: UpdateOptions): Promise<CallToolResult> {
   const fields = mergedFields(stored, input, nextJson);
   const updated = ready.store.update(stored.id, fields) ?? stored;
   ready.log.info({ durationMs: Date.now() - ready.startedAt, outcome: "ok" }, "updateSpendingGroup finished");
-  return textResult({ group: formatGroup(updated, savedMatch(fields, null)), ...change });
+  return textResult({ group: formatGroup(updated, savedMatch(fields, { accounts: null, cards: knownCardsOf(options.deps.namedCards) })), ...change });
 }
 
 /** Every field the update writes: what was given, and the stored value for what was left out. */
@@ -278,7 +280,7 @@ function mergedFields(stored: StoredSpendingGroup, input: UpdateInput, nextJson:
   const name = input.name ?? stored.name;
   return {
     name,
-    nameKey: spendingGroupNameKey(name),
+    nameKey: nameKey(name),
     purpose: input.purpose ?? stored.purpose,
     matchJson: nextJson ?? stored.matchJson,
     monthlyLimitCents: nextLimit(stored, input),
@@ -324,7 +326,7 @@ async function matchChange(options: UpdateOptions, next: RawTransactionMatch): P
   const spentBy = (match: TransactionMatch): readonly string[] => monthTotals({ reader: loaded.reader, accounts: loaded.accounts, match, months, today })
     .map(({ totals }) => toDecimal(totals.spentCents));
   const after = spentBy(normalizeMatch(next));
-  const previous = savedMatch(stored, loaded.accounts);
+  const previous = savedMatch(stored, { accounts: loaded.accounts, cards: knownCardsOf(deps.namedCards) });
   if (!previous.ok) {
     return { ok: true, change: { matchChange: { months: months.map((month, index) => monthChange(month, undefined, after[index])) }, previousProblem: previous.problem } };
   }
@@ -348,13 +350,14 @@ export async function handleDeleteSpendingGroup(deps: ToolDeps, rawInput: unknow
   return textResult({ id: begun.input.id, deleted: begun.ready.store.delete(begun.input.id) });
 }
 
-/** Cheap on purpose: no bank call, so `problem` here covers the grammar and the regex policy, not the connected accounts. */
+/** Cheap on purpose: no bank call, so `problem` here covers the grammar, the regex policy and the saved cards, not the connected accounts. */
 export async function handleListSpendingGroups(deps: ToolDeps): Promise<CallToolResult> {
   const resolved = resolveGroupStore(deps, Date.now(), "listSpendingGroups");
   if (!resolved.ok) {
     return resolved.result;
   }
-  return textResult({ groups: resolved.ready.store.list().map((group) => formatGroup(group, savedMatch(group, null))) });
+  const cards = knownCardsOf(deps.namedCards);
+  return textResult({ groups: resolved.ready.store.list().map((group) => formatGroup(group, savedMatch(group, { accounts: null, cards }))) });
 }
 
 /** A group as every spending-group tool shows it: the stored match as saved, the limit as a decimal, and `problem` when it no longer validates. */

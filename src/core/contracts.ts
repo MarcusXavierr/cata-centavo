@@ -8,6 +8,7 @@
 
 import type { Account } from "./account.ts";
 import type { Bill, ListedBillPayment } from "./bill.ts";
+import type { CardMember, CardType, NamedCard } from "./cards.ts";
 import type { TaxonomyId } from "./taxonomy-tree.ts";
 import type { DerivedTransaction, Transaction } from "./transaction.ts";
 import type { TransactionSearch } from "./transaction-search.ts";
@@ -197,6 +198,12 @@ export type TransactionStore = {
   cardRows(accountId: string): readonly DerivedTransaction[];
   /** The newest `local_date` at or before `today`, per connection. */
   dataThrough(accountIds: readonly string[], today: string): ReadonlyMap<string, string>;
+  /**
+   * Every card number the cache holds for `accountIds`, with how many rows
+   * carry it and the first and last day it was used. Rows without a number
+   * come back once per account with `lastFour: null` (ADR-0023).
+   */
+  cardsSeen(accountIds: readonly string[]): readonly CardSeen[];
   /** Stores the owner's CPF for one connection; rows carrying it derive as self-transfers. */
   rememberOwner(connectionId: string, document: string): void;
   /** When one card's bills were last saved: same contract as `syncedLastUpdatedAt` (ADR-0022). */
@@ -264,4 +271,41 @@ export type SpendingGroupStore = {
   /** Writes every field; `null` when no group has `id`. */
   update(id: string, fields: SpendingGroupFields): StoredSpendingGroup | null;
   delete(id: string): number;
+};
+
+/** One card number as the cache has seen it. */
+export type CardSeen = {
+  readonly accountId: string;
+  /** `null` for the account's rows without a card number. */
+  readonly lastFour: string | null;
+  readonly rows: number;
+  readonly firstSeen: string;
+  readonly lastSeen: string;
+};
+
+/** What a named card is saved with; the store assigns the id and the timestamps. */
+export type NamedCardFields = {
+  readonly name: string;
+  readonly nameKey: string;
+  readonly type: CardType;
+  readonly members: readonly CardMember[];
+};
+
+/** The cards the user named, in `data.db` (ADR-0023). One card number belongs to at most one name. */
+export type NamedCardStore = {
+  /** Ordered by folded name, each card's members by account then last four. */
+  list(): readonly NamedCard[];
+  byId(id: string): NamedCard | null;
+  byNameKey(nameKey: string): NamedCard | null;
+  /** The named card a number belongs to, if any. */
+  memberOwner(accountId: string, lastFour: string): NamedCard | null;
+  insert(fields: NamedCardFields): NamedCard;
+  /**
+   * Writes every field and replaces the member set; `null` when no card has
+   * `id`. A rename rewrites, in the same transaction, the saved spending
+   * groups whose match names the old name, and lists them.
+   */
+  update(id: string, fields: NamedCardFields): { readonly card: NamedCard; readonly groupsRenamed: readonly string[] } | null;
+  /** Removes the card and its members; `groupsNaming` lists the saved groups whose match still names it. */
+  delete(id: string): { readonly deleted: number; readonly groupsNaming: readonly string[] };
 };

@@ -5,6 +5,7 @@ import type { CountedTransaction, GroupBy } from "../../core/aggregate.ts";
 import { attributeToBills, type CardCycles, type CardWindow } from "../../core/bill-attribution.ts";
 import { billPaymentWindow, markBillPayments } from "../../core/bill-payment.ts";
 import { isWholeMonthRange } from "../../core/calendar.ts";
+import { markNamedCards, type NamedCard } from "../../core/cards.ts";
 import type { ClosingDay, ClosingDayStore, TransactionFilter } from "../../core/contracts.ts";
 import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
 import type { TransactionReader } from "../../core/transactions.ts";
@@ -82,6 +83,12 @@ export type SpendingPeriodOptions = {
   readonly today: string;
   /** The axis the caller groups by; only `"subcategory"` changes anything here (the lower-bound report). */
   readonly groupBy?: GroupBy | undefined;
+  /**
+   * The cards the user named, stamped on their rows as `namedCard`. Only the
+   * card axis reads the stamp, so a read that never groups by card leaves
+   * this out (ADR-0023).
+   */
+  readonly namedCards?: readonly NamedCard[] | undefined;
 };
 
 /**
@@ -91,7 +98,8 @@ export type SpendingPeriodOptions = {
  * placed on the bill they landed on (ADR-0010). The subcategory lower bound
  * (ADR-0011) goes through the same read, so its rows are counted by bill or by
  * date exactly like the totals it qualifies. Both reads come back with the
- * sides of a card bill payment stamped (ADR-0018).
+ * sides of a card bill payment stamped (ADR-0018), and with the user's named
+ * card on each row it covers (ADR-0023).
  */
 export function readSpendingPeriod(options: SpendingPeriodOptions): SpendingPeriod {
   const { reader, input, accounts, today } = options;
@@ -99,7 +107,7 @@ export function readSpendingPeriod(options: SpendingPeriodOptions): SpendingPeri
   const counting = countingOf(range, options.cycles);
   const read = (filter: TransactionFilter): PeriodRead => {
     const period = readRows({ reader, filter, cycles: counting.cycles, range, today });
-    return { ...period, rows: withBillPayments({ reader, accounts, rows: period.rows, today }) };
+    return { ...period, rows: markNamedCards(withBillPayments({ reader, accounts, rows: period.rows, today }), options.namedCards ?? []) };
   };
   const filter = toTransactionFilter(input, accounts);
   const { rows, cards } = read(filter);

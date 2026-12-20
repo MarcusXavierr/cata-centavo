@@ -45,6 +45,7 @@ function depsWith(options: DepsOptions = {}): Deps {
     flagMatch: () => [],
     cardRows: () => [],
     dataThrough: () => new Map([["conn-1", "2026-11-30"]]),
+    cardsSeen: () => [],
     bills: () => null,
     billPayments: () => [],
   };
@@ -445,5 +446,12 @@ describe("compareSpending reports the subcategory lower bound per period", () =>
 
   it("explains that a card credit the card's own bill lists as a payment is left out", () => {
     assert.match(COMPARE_SPENDING_DESCRIPTION, /A payment to a card that isn't connected still counts\. A card credit the card's own bill lists as a payment is left out too\./u);
+  });
+});
+
+describe("compareSpending by card", () => {
+  it("says it compares card by card with summarizeTransactions' keys", () => {
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /`groupBy: "card"` compares card by card, with the same keys as `summarizeTransactions`/u);
+    assert.match(COMPARE_SPENDING_DESCRIPTION, /`cardLastFour`/u);
   });
 });

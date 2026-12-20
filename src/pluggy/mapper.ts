@@ -4,6 +4,7 @@ import type { Connection, Consent } from "../core/contracts.ts";
 import type { InvestmentPosition } from "../core/investment.ts";
 import { ResponseShapeError } from "./errors.ts";
 import { toCents } from "./money.ts";
+import { lastFourDigits } from "./transaction-mapper.ts";
 import type { WireAccount, WireBill, WireConsent, WireInvestment, WireItem } from "./wire.ts";
 
 export { toCents } from "./money.ts";
@@ -56,7 +57,7 @@ function toNullableDate(value: string | null | undefined): Date | null {
 export function toAccount(account: WireAccount, connection: Connection): Account {
   let credit: CreditDetails | null;
   if (account.type === ACCOUNT_TYPES.credit) {
-    credit = toCreditDetails(account.creditData);
+    credit = toCreditDetails(account.creditData, account.number);
   } else {
     credit = null;
   }
@@ -178,7 +179,8 @@ function toLimitCents(creditData: NonNullable<WireAccount["creditData"]>): numbe
   return toNullableCents(total?.customizedLimitAmount ?? creditData.creditLimit);
 }
 
-function toCreditDetails(creditData: WireAccount["creditData"]): CreditDetails | null {
+/** A card account without `creditData` has no details, so no own card either (ADR-0023). */
+function toCreditDetails(creditData: WireAccount["creditData"], number: WireAccount["number"]): CreditDetails | null {
   if (creditData === null || creditData === undefined) {
     return null;
   }
@@ -189,6 +191,7 @@ function toCreditDetails(creditData: WireAccount["creditData"]): CreditDetails |
     balanceCloseDate: toDate(creditData.balanceCloseDate),
     balanceDueDate: toDate(creditData.balanceDueDate),
     brand: creditData.brand ?? null,
+    ownCardLastFour: lastFourDigits(number),
   };
 }
 
