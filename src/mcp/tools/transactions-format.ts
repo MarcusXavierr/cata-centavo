@@ -1,7 +1,7 @@
 import { type Aggregate, type GroupBy, type KeyedGroup, type Saved, type TransactionGroup } from "../../core/aggregate.ts";
 import type { Account } from "../../core/account.ts";
 import type { CardWindow } from "../../core/bill-attribution.ts";
-import { cardBucket, isHolderCard, type NamedCard } from "../../core/cards.ts";
+import { cardBucket, isOwnCard, type NamedCard } from "../../core/cards.ts";
 import { categoryById } from "../../core/category.ts";
 import { daysBetween } from "../../core/date.ts";
 import type { SubcategoryGap } from "../../core/subcategory-coverage.ts";
@@ -187,7 +187,7 @@ function accountOf(accountId: string | null, accounts: readonly Account[]): Acco
   return account;
 }
 
-/** A card bucket's key: the name and type of a named card, else the account, the last four and the holder mark. */
+/** A card bucket's key: the name and type of a named card, else the account, the last four and the own-card mark. */
 function cardKeyFields(group: GroupIdentity, context: LabelContext): Readonly<Record<string, unknown>> {
   const bucket = cardBucket(String(group.key));
   if (bucket.kind === "named") {
@@ -195,13 +195,13 @@ function cardKeyFields(group: GroupIdentity, context: LabelContext): Readonly<Re
     return { card: card.name, cardType: card.type };
   }
   let ownCard: true | undefined;
-  if (isHolderCard(accountOf(bucket.accountId, context.accounts), bucket.lastFour)) {
+  if (isOwnCard(accountOf(bucket.accountId, context.accounts), bucket.lastFour)) {
     ownCard = true;
   }
   return { accountId: bucket.accountId, lastFour: bucket.lastFour, ownCard };
 }
 
-/** `"Cartão da Ana · adicional"`, `"Itaú · Visa · final 1234"` (`· titular` on the holder's card), or `"Itaú · Visa · sem cartão"`. */
+/** `"Cartão da Ana · adicional"`, `"Itaú · Visa · final 1234"` (`· titular` on the account owner's card), or `"Itaú · Visa · sem cartão"`. */
 function cardLabel(group: GroupIdentity, context: LabelContext): string {
   const bucket = cardBucket(String(group.key));
   if (bucket.kind === "named") {
@@ -212,7 +212,7 @@ function cardLabel(group: GroupIdentity, context: LabelContext): string {
   if (bucket.lastFour === null) {
     return `${account} · sem cartão`;
   }
-  if (isHolderCard(accountOf(bucket.accountId, context.accounts), bucket.lastFour)) {
+  if (isOwnCard(accountOf(bucket.accountId, context.accounts), bucket.lastFour)) {
     return `${account} · final ${bucket.lastFour} · titular`;
   }
   return `${account} · final ${bucket.lastFour}`;

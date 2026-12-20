@@ -8,7 +8,7 @@ import type { Account } from "./account.ts";
  */
 
 /** The types a named card can have. Portuguese, because they are labels the user reads, like "Outros". */
-export const CARD_TYPES = { holder: "titular", additional: "adicional", virtual: "virtual" } as const;
+export const CARD_TYPES = { own: "titular", additional: "adicional", virtual: "virtual" } as const;
 
 export type CardType = (typeof CARD_TYPES)[keyof typeof CARD_TYPES];
 
@@ -118,10 +118,10 @@ function isLastFour(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
-/** Whether `lastFour` is the holder's own card on `account`: the last four of the account's number (ADR-0023). */
-export function isHolderCard(account: Account | undefined, lastFour: string | null): boolean {
-  const holder = account?.credit?.holderLastFour ?? null;
-  return lastFour !== null && holder === lastFour;
+/** Whether `lastFour` is the account owner's own card on `account`: the last four of the account's number (ADR-0023). */
+export function isOwnCard(account: Account | undefined, lastFour: string | null): boolean {
+  const ownLastFour = account?.credit?.ownCardLastFour ?? null;
+  return lastFour !== null && ownLastFour === lastFour;
 }
 
 type StoredRule = Record<string, unknown>;

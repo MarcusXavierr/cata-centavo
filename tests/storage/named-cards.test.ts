@@ -85,7 +85,7 @@ describe("named card store", () => {
       try {
         assert.deepEqual(createNamedCardStore(second.db).byId(saved.id), saved);
         const transactions = createTransactionStore(second.db, fakeLogger());
-        transactions.replaceAccount("card-a", "conn-1", [purchase("ana", "2222"), purchase("holder", "1111"), purchase("x", "3333")], null);
+        transactions.replaceAccount("card-a", "conn-1", [purchase("ana", "2222"), purchase("own-card", "1111"), purchase("x", "3333")], null);
         const byName = transactions.query({ ...WIDE, match: normalizeMatch({ any: [{ card: "CARTAO DA ANA" }] }) });
         const byId = transactions.query({ ...WIDE, match: normalizeMatch({ any: [{ cardId: saved.id }] }) });
         assert.deepEqual(byName.map((row) => row.id).sort(), ["ana", "x"]);

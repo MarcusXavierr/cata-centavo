@@ -6,7 +6,7 @@ import {
   cardBucketKey,
   CARD_TYPES,
   isCardType,
-  isHolderCard,
+  isOwnCard,
   markNamedCards,
   matchNamesCard,
   renameCardInMatchJson,
@@ -35,7 +35,7 @@ describe("markNamedCards", () => {
     const rows = [
       derived({ id: "ana", accountId: "card-a", cardLastFour: "2222" }),
       derived({ id: "ana-2", accountId: "card-a", cardLastFour: "3333" }),
-      derived({ id: "holder", accountId: "card-a", cardLastFour: "1111" }),
+      derived({ id: "own-card", accountId: "card-a", cardLastFour: "1111" }),
       derived({ id: "other-account", accountId: "card-b", cardLastFour: "2222" }),
       derived({ id: "no-number", accountId: "card-a", cardLastFour: null }),
     ];
@@ -43,7 +43,7 @@ describe("markNamedCards", () => {
     assert.deepEqual(stamped.map((row) => [row.id, row.namedCard]), [
       ["ana", { id: ANA.id, name: ANA.name, type: "adicional" }],
       ["ana-2", { id: ANA.id, name: ANA.name, type: "adicional" }],
-      ["holder", undefined],
+      ["own-card", undefined],
       ["other-account", undefined],
       ["no-number", undefined],
     ]);
@@ -56,18 +56,18 @@ describe("markNamedCards", () => {
   });
 });
 
-describe("isHolderCard", () => {
-  const card = account("card-a", { type: "CREDIT", credit: { limitCents: 1, availableLimitCents: 1, balanceCloseDate: null, balanceDueDate: null, brand: null, holderLastFour: "1111" } });
+describe("isOwnCard", () => {
+  const card = account("card-a", { type: "CREDIT", credit: { limitCents: 1, availableLimitCents: 1, balanceCloseDate: null, balanceDueDate: null, brand: null, ownCardLastFour: "1111" } });
 
   it("is the card whose last four are the account's own", () => {
-    assert.equal(isHolderCard(card, "1111"), true);
-    assert.equal(isHolderCard(card, "2222"), false);
+    assert.equal(isOwnCard(card, "1111"), true);
+    assert.equal(isOwnCard(card, "2222"), false);
   });
 
   it("is never the no-number bucket, nor any card of an account without credit details", () => {
-    assert.equal(isHolderCard(card, null), false);
-    assert.equal(isHolderCard(account("chk"), "1111"), false);
-    assert.equal(isHolderCard(undefined, "1111"), false);
+    assert.equal(isOwnCard(card, null), false);
+    assert.equal(isOwnCard(account("chk"), "1111"), false);
+    assert.equal(isOwnCard(undefined, "1111"), false);
   });
 });
 

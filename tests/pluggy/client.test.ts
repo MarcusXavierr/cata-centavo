@@ -505,11 +505,11 @@ describe("createPluggyClient", () => {
     );
   });
 
-  it("keeps only the last four of a card account's number, as the holder's card", async () => {
+  it("keeps only the last four of a card account's number, as the account owner's card", async () => {
     const card = { ...(accountBody("card-1") as Record<string, unknown>), type: "CREDIT", subtype: "CREDIT_CARD", number: "0009876-5678", creditData: { brand: "VISA" } };
     const { client } = harness((request) => accountsResponse(request, [card]));
     const [account] = await client.getAccounts(ID);
-    assert.equal(account?.credit?.holderLastFour, "5678");
+    assert.equal(account?.credit?.ownCardLastFour, "5678");
     assert.doesNotMatch(JSON.stringify(account), /9876/u);
   });
 

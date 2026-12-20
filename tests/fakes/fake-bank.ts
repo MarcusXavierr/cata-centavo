@@ -287,7 +287,7 @@ export function threeConnections(): Required<Pick<FakeBankOptions, "connections"
             balanceCloseDate: null,
             balanceDueDate: null,
             brand: "Mastercard",
-            holderLastFour: null,
+            ownCardLastFour: null,
           },
         }),
       ],

@@ -56,7 +56,7 @@ export function billFixture(overrides: Partial<BillFixture> = {}): BillFixture {
       balanceCloseDate: null,
       balanceDueDate: dateOrNull(balanceDueDate),
       brand: "Synthetic",
-      holderLastFour: null,
+      ownCardLastFour: null,
     },
   });
 

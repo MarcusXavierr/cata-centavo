@@ -179,7 +179,7 @@ function toLimitCents(creditData: NonNullable<WireAccount["creditData"]>): numbe
   return toNullableCents(total?.customizedLimitAmount ?? creditData.creditLimit);
 }
 
-/** A card account without `creditData` has no details, so no holder card either (ADR-0023). */
+/** A card account without `creditData` has no details, so no own card either (ADR-0023). */
 function toCreditDetails(creditData: WireAccount["creditData"], number: WireAccount["number"]): CreditDetails | null {
   if (creditData === null || creditData === undefined) {
     return null;
@@ -191,7 +191,7 @@ function toCreditDetails(creditData: WireAccount["creditData"], number: WireAcco
     balanceCloseDate: toDate(creditData.balanceCloseDate),
     balanceDueDate: toDate(creditData.balanceDueDate),
     brand: creditData.brand ?? null,
-    holderLastFour: lastFourDigits(number),
+    ownCardLastFour: lastFourDigits(number),
   };
 }
 

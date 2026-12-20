@@ -13,7 +13,7 @@ import { fakeSource } from "../fakes/fake-source.ts";
 import { tx } from "../fakes/transaction-builder.ts";
 
 /**
- * Card account `card-a` has the holder's card (`1111`), two more cards
+ * Card account `card-a` has the account owner's card (`1111`), two more cards
  * (`2222`, `3333`), a single-use number (`4444`) and a bill-payment credit
  * with no card number. Card account `card-b` has no credit details and one
  * card (`9999`). `chk` is a checking account. October only has `1111` and
@@ -23,7 +23,7 @@ function cardAccount(id: string, credit: Account["credit"]): Account {
   return account(id, { institution: "Banco Teste", name: `Cartão ${id}`, type: "CREDIT", subtype: "CREDIT_CARD", credit });
 }
 
-const CARD_A = cardAccount("card-a", { limitCents: 500_000, availableLimitCents: 400_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa", holderLastFour: "1111" });
+const CARD_A = cardAccount("card-a", { limitCents: 500_000, availableLimitCents: 400_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa", ownCardLastFour: "1111" });
 const CARD_B = cardAccount("card-b", null);
 const CHECKING = account("chk", { institution: "Banco Teste", name: "Conta" });
 
@@ -35,7 +35,7 @@ function on(accountId: string, cardLastFour: string | null) {
   });
 }
 
-const HOLDER = on("card-a", "1111");
+const OWN_CARD = on("card-a", "1111");
 const ANA = on("card-a", "2222");
 
 function checking(id: string, localDate: string, amountCents: number, fields: Partial<Transaction> = {}): Transaction {
@@ -43,9 +43,9 @@ function checking(id: string, localDate: string, amountCents: number, fields: Pa
 }
 
 const ROWS: readonly Transaction[] = [
-  HOLDER("h-1", "2026-11-03", -10_000),
-  HOLDER("h-2", "2026-11-12", -5_000),
-  HOLDER("h-3", "2026-11-20", -2_000),
+  OWN_CARD("h-1", "2026-11-03", -10_000),
+  OWN_CARD("h-2", "2026-11-12", -5_000),
+  OWN_CARD("h-3", "2026-11-20", -2_000),
   ANA("ana-1", "2026-11-05", -4_000),
   ANA("ana-2", "2026-11-18", -1_500),
   on("card-a", "3333")("x-1", "2026-11-09", -3_000),
@@ -54,7 +54,7 @@ const ROWS: readonly Transaction[] = [
   on("card-b", "9999")("b-1", "2026-11-14", -7_000),
   checking("chk-buy", "2026-11-06", -1_200),
   checking("chk-pix", "2026-11-15", -3_000, { paymentMethod: "PIX", document: "12345678909" }),
-  HOLDER("h-oct", "2026-10-15", -3_000),
+  OWN_CARD("h-oct", "2026-10-15", -3_000),
   ANA("ana-oct", "2026-10-20", -2_500),
 ];
 
@@ -176,7 +176,7 @@ async function savedCard(call: (name: string, args: Record<string, unknown>) => 
 }
 
 describe("naming cards", () => {
-  it("lists every card number seen on a card account, marking the holder's, before anything is named", async () => {
+  it("lists every card number seen on a card account, marking the own card, before anything is named", async () => {
     const { call, close } = await connect();
     try {
       const listed = await cardsOf(call);
@@ -301,7 +301,7 @@ describe("naming cards", () => {
     }
   });
 
-  it("keeps the holder mark when another card is named, and shows a card the user called titular as such", async () => {
+  it("keeps the own-card mark when another card is named, and shows a card the user called titular as such", async () => {
     const { call, close } = await connect();
     try {
       await savedCard(call, { name: "Meu cartão", type: "titular", cards: [{ accountId: "card-b", lastFour: "9999" }] });
@@ -332,7 +332,7 @@ function bucketOf(groups: readonly Group[], accountId: string, lastFour: string 
 const BY_CARD = { ...NOVEMBER, groupBy: "card" };
 
 describe("spending grouped by card", () => {
-  it("gives one bucket per card, labels the holder's, and a sem cartão bucket per account", async () => {
+  it("gives one bucket per card, labels the own card, and a sem cartão bucket per account", async () => {
     const { call, close } = await connect();
     try {
       const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
@@ -415,8 +415,8 @@ describe("spending grouped by card", () => {
     const { call, close } = await connect();
     try {
       const comparison = await call("compareSpending", { periodA: { startDate: "2026-10-01", endDate: "2026-10-31" }, periodB: NOVEMBER, groupBy: "card", cardsBy: "date" });
-      const holder = bucketOf(comparison.groups, "card-a", "1111");
-      assert.deepEqual(holder, { accountId: "card-a", lastFour: "1111", ownCard: true, label: "Banco Teste · Cartão card-a · final 1111 · titular", status: "changed", spentA: "30.00", spentB: "170.00", change: "140.00", changePercent: "466.7" });
+      const ownCard = bucketOf(comparison.groups, "card-a", "1111");
+      assert.deepEqual(ownCard, { accountId: "card-a", lastFour: "1111", ownCard: true, label: "Banco Teste · Cartão card-a · final 1111 · titular", status: "changed", spentA: "30.00", spentB: "170.00", change: "140.00", changePercent: "466.7" });
       assert.equal(bucketOf(comparison.groups, "card-a", "3333")?.["status"], "new");
     } finally {
       await close();

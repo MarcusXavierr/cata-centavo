@@ -3,7 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { ACCOUNT_TYPES, type Account } from "../../core/account.ts";
-import { CARD_TYPES, isHolderCard, type CardMember, type NamedCard } from "../../core/cards.ts";
+import { CARD_TYPES, isOwnCard, type CardMember, type NamedCard } from "../../core/cards.ts";
 import type { CardSeen, Logger, NamedCardFields, NamedCardStore } from "../../core/contracts.ts";
 import { nameKey } from "../../core/name-key.ts";
 import { cardLastFourProblem } from "../../core/transaction-match.ts";
@@ -41,10 +41,10 @@ Use this tool when:
 - Before saving a card name, to find the account and last 4 digits it should cover.
 - You need a card's name or id for \`match\`, or its id to update or delete it.
 
-Returns: \`namedCards\`, each with \`id\`, \`name\`, \`type\` and its numbers (\`accountId\` and \`lastFour\`), and \`cards\`, one entry per number seen in the cache: \`accountId\`, \`account\` (institution and account name), \`lastFour\`, how many \`rows\` carry it, \`firstSeen\` and \`lastSeen\`, \`ownCard: true\` on the account holder's own card (its last 4 digits match the account number), and \`name\` and \`type\` when it was named. Rows without a card number appear once per account without \`lastFour\`. Sorted by account, then most used first.`;
+Returns: \`namedCards\`, each with \`id\`, \`name\`, \`type\` and its numbers (\`accountId\` and \`lastFour\`), and \`cards\`, one entry per number seen in the cache: \`accountId\`, \`account\` (institution and account name), \`lastFour\`, how many \`rows\` carry it, \`firstSeen\` and \`lastSeen\`, \`ownCard: true\` on the account owner's own card (its last 4 digits match the account number), and \`name\` and \`type\` when it was named. Rows without a card number appear once per account without \`lastFour\`. Sorted by account, then most used first.`;
 
 const nameInput = z.string().trim().min(1).max(60);
-const typeInput = z.enum([CARD_TYPES.holder, CARD_TYPES.additional, CARD_TYPES.virtual]);
+const typeInput = z.enum([CARD_TYPES.own, CARD_TYPES.additional, CARD_TYPES.virtual]);
 const idInput = z.string().min(1);
 
 const lastFourInput = z.string().superRefine((value, context) => {
@@ -275,7 +275,7 @@ export async function handleListCards(deps: ToolDeps): Promise<CallToolResult> {
 
 type SeenEntry = { readonly label: string; readonly seen: CardSeen; readonly entry: Readonly<Record<string, unknown>> };
 
-/** Each number seen, labelled with its account, the holder mark and the name it was saved under. */
+/** Each number seen, labelled with its account, the own-card mark and the name it was saved under. */
 function seenCards(seen: readonly CardSeen[], accounts: readonly Account[], namedCards: readonly NamedCard[]): readonly Readonly<Record<string, unknown>>[] {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const names = new Map(namedCards.flatMap((card) => card.members.map((member) => [`${member.accountId}/${member.lastFour}`, card] as const)));
@@ -292,7 +292,7 @@ function seenCards(seen: readonly CardSeen[], accounts: readonly Account[], name
 function seenEntry(card: CardSeen, account: Account, named: NamedCard | undefined): SeenEntry {
   const label = `${account.institution} · ${account.name}`;
   let ownCard: true | undefined;
-  if (isHolderCard(account, card.lastFour)) {
+  if (isOwnCard(account, card.lastFour)) {
     ownCard = true;
   }
   const entry = { accountId: card.accountId, account: label, lastFour: card.lastFour, ownCard, rows: card.rows, firstSeen: card.firstSeen, lastSeen: card.lastSeen, ...nameFields(named) };

@@ -97,11 +97,11 @@ describe("MCP account tools", () => {
     });
   }
 
-  it("keeps the holder card's last four out of getAccounts", async () => {
+  it("keeps the own card's last four out of getAccounts", async () => {
     const card = account("card-h", {
       type: "CREDIT",
       subtype: "CREDIT_CARD",
-      credit: { limitCents: 100_000, availableLimitCents: 80_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa", holderLastFour: "9999" },
+      credit: { limitCents: 100_000, availableLimitCents: 80_000, balanceCloseDate: null, balanceDueDate: null, brand: "Visa", ownCardLastFour: "9999" },
     });
     const source = fakeSource({ connections: [connection("conn-1")], accounts: { "conn-1": [card] } });
 

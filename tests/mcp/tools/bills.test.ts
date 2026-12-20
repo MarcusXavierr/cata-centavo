@@ -213,7 +213,7 @@ function summaryCard(overrides: Partial<ReturnType<typeof account>> = {}): Retur
       balanceCloseDate: null,
       balanceDueDate: null,
       brand: "Synthetic",
-      holderLastFour: null,
+      ownCardLastFour: null,
     },
     ...overrides,
   });
@@ -386,7 +386,7 @@ describe("getBillSummary", () => {
         balanceCloseDate: null,
         balanceDueDate: new Date("2026-07-05T03:00:00.000Z"),
         brand: "Synthetic",
-        holderLastFour: null,
+        ownCardLastFour: null,
       },
     });
     const rows = [cardRow({ id: "local-cycle", amountCents: -100, billId: null, billForecastDate: "2026-08" })];

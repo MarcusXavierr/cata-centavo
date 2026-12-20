@@ -113,12 +113,12 @@ describe("toAccount", () => {
         balanceCloseDate: null,
         balanceDueDate: new Date("2026-08-15"),
         brand: "MASTERCARD",
-        holderLastFour: "0000",
+        ownCardLastFour: "0000",
       },
     });
   });
 
-  const HOLDER_CASES: readonly { readonly name: string; readonly number: string | null | undefined; readonly expected: string | null }[] = [
+  const OWN_CARD_CASES: readonly { readonly name: string; readonly number: string | null | undefined; readonly expected: string | null }[] = [
     { name: "a four-digit account number", number: "1111", expected: "1111" },
     { name: "a longer punctuated number, keeping only the last four", number: "0001234-5678", expected: "5678" },
     { name: "no number", number: undefined, expected: null },
@@ -126,10 +126,10 @@ describe("toAccount", () => {
     { name: "a number without digits", number: "abc-", expected: null },
   ];
 
-  for (const { name, number, expected } of HOLDER_CASES) {
-    it(`reads the holder card's last four from ${name}`, () => {
+  for (const { name, number, expected } of OWN_CARD_CASES) {
+    it(`reads the own card's last four from ${name}`, () => {
       const account = toAccount({ ...accountFixture("accounts-credit"), number }, conn);
-      assert.equal(account.credit?.holderLastFour, expected);
+      assert.equal(account.credit?.ownCardLastFour, expected);
     });
   }
 
@@ -176,7 +176,7 @@ describe("toAccount", () => {
       balanceCloseDate: null,
       balanceDueDate: null,
       brand: "MASTERCARD",
-      holderLastFour: "0000",
+      ownCardLastFour: "0000",
     });
   });
 

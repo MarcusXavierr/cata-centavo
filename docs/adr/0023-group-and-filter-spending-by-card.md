@@ -8,9 +8,9 @@ decision-makers: Marcus Xavier
 
 ## Context and Problem Statement
 
-Issue #57: the user wants to know how much each card spent. One credit card account in Pluggy carries the holder's card, any additional physical cards and the virtual cards, and their purchases all land on the same bill. Since ADR-0021 every card row carries the card's last four, but nothing could total or filter by them.
+Issue #57: the user wants to know how much each card spent. One credit card account in Pluggy carries the account owner's card, any additional physical cards and the virtual cards, and their purchases all land on the same bill. Since ADR-0021 every card row carries the card's last four, but nothing could total or filter by them.
 
-A probe of the real data, described here without values, showed what the design has to live with. Several accounts have more than one card number. Some numbers appear once and never again, which is what a single-use virtual card looks like. Pluggy's `creditData.additionalCards` list is wrong both ways: it lists cards that never show up on a row and misses cards that do. And on every account that has card numbers, exactly one last four equals the last four of the account's own `number`: that one is the holder's card.
+A probe of the real data, described here without values, showed what the design has to live with. Several accounts have more than one card number. Some numbers appear once and never again, which is what a single-use virtual card looks like. Pluggy's `creditData.additionalCards` list is wrong both ways: it lists cards that never show up on a row and misses cards that do. And on every account that has card numbers, exactly one last four equals the last four of the account's own `number`: that one is the account owner's card.
 
 The question: what identifies a card in totals and in filters? The key, the filter and the label have to agree, so they are decided together.
 
@@ -46,7 +46,7 @@ Chosen option: key by account + last four, let the user name cards, and filter t
 
 A named card answers with `card` and `cardType`; any other bucket with `accountId` and `lastFour` (absent for "sem cartão"). Like merchants, the 20 cards that spent most are listed and the rest fold into "Outros". `cardBucketKey` and `cardBucket` encode and decode the key in one module, so the formatter never parses a string it didn't write.
 
-**The holder.** `ACCOUNT.number` is now read from Pluggy and kept as `credit.holderLastFour` (its last four digits only, never the full number). The bucket whose last four matches gets `ownCard: true` and a "titular" label. The field is not called `holder` because `getAccounts` already uses `holder` for whether an account is personal or a company's (ADR-0024). `getAccounts` does not show the field.
+**The own card.** `ACCOUNT.number` is now read from Pluggy and kept as `credit.ownCardLastFour` (its last four digits only, never the full number). The bucket whose last four matches gets `ownCard: true` and a "titular" label. The field is not called `holder` because `getAccounts` already uses `holder` for whether an account is personal or a company's (ADR-0024). `getAccounts` does not show the field.
 
 **Named cards** live in `data.db` (DATA migration 5): `named_cards` with a unique folded name (the spending groups' fold, now `nameKey`) and a type (`titular`, `adicional` or `virtual`), and `named_card_members` with one owner per `(account_id, last_four)`. The tools are `saveCard`, `updateCard`, `deleteCard` and `listCards`; `listCards` shows every number seen in the cache so the agent can ask the user about them. A card can cover several numbers, so a reissued card keeps its spending under one name. Renaming a card rewrites the saved spending groups that use the old name, in the same transaction. Deleting one leaves those groups with a `problem` until they are updated (ADR-0019), and `deleteCard` lists them in `groupsNaming`.
 
@@ -62,10 +62,10 @@ A named card answers with `card` and `cardType`; any other bucket with `accountI
 
 * Good, because "how much did Ana's card spend" is one call, by name or by id.
 * Good, because every bucket can be filtered back, and the per-account and overall sums hold.
-* Good, because a reissued card stays summed under one name, and the holder's card is known without any setup.
+* Good, because a reissued card stays summed under one name, and the account owner's card is known without any setup.
 * Bad, because with no account filter, checking accounts show up as "sem cartão" buckets in a by-card answer.
 * Bad, because a card is only known as additional or virtual once the user names it.
-* Bad, because a CREDIT account without `creditData` gets no holder mark.
+* Bad, because a CREDIT account without `creditData` gets no own-card mark.
 * Bad, because deleting a name breaks the groups that use it until they are updated, and renaming rewrites saved groups' matches, a write the user didn't make directly.
 * Bad, because `card` and `cardId` read `userdata` inside the match SQL, so a query that applies `match` has to run on the connection with `data.db` attached.
 * Bad, because a stored match using these conditions makes an older server report a `problem` for that group.
@@ -73,7 +73,7 @@ A named card answers with `card` and `cardType`; any other bucket with `accountI
 
 ### Confirmation
 
-`tests/mcp/spending-by-card.test.ts` drives the assembled server: buckets per card that add up per account and overall, the holder label, the 20-card cap, every bucket filtered back by `cardLastFour`, naming, filtering by name and by id with the same result, a saved group that keeps up with a new number and a rename (by name and by id), and the `problem` after a delete. `tests/storage/named-cards.test.ts` covers the migration from 4 to 5 keeping spending groups, corrections and closing days, and named cards surviving a cache rebuild.
+`tests/mcp/spending-by-card.test.ts` drives the assembled server: buckets per card that add up per account and overall, the own-card label, the 20-card cap, every bucket filtered back by `cardLastFour`, naming, filtering by name and by id with the same result, a saved group that keeps up with a new number and a rename (by name and by id), and the `problem` after a delete. `tests/storage/named-cards.test.ts` covers the migration from 4 to 5 keeping spending groups, corrections and closing days, and named cards surviving a cache rebuild.
 
 ## Pros and Cons of the Options
 

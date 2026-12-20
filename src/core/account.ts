@@ -39,9 +39,9 @@ export type CreditDetails = {
   readonly balanceDueDate: Date | null;
   readonly brand: string | null;
   /**
-   * The last four digits of the account's own number, which are the holder's
+   * The last four digits of the account's own number, which are the account owner's
    * card's (ADR-0023). Only the last four are kept; `null` when Pluggy sends
    * no number with a digit in it.
    */
-  readonly holderLastFour: string | null;
+  readonly ownCardLastFour: string | null;
 };
