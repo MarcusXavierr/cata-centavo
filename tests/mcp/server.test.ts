@@ -45,6 +45,7 @@ describe("MCP server", () => {
         assert.match(instructions ?? "", /getSpendingGroupsStatus/u);
         assert.match(instructions ?? "", /`saved`/u);
         assert.match(instructions ?? "", /previewSpendingGroup/u);
+        assert.match(instructions ?? "", /`holder`/u);
         assert.doesNotMatch(instructions ?? "", new RegExp(["get", "Transactions\\b"].join(""), "u"));
         assert.ok((instructions ?? "").split(/\s+/u).length <= 250, String((instructions ?? "").split(/\s+/u).length));
       } finally {
@@ -208,7 +209,7 @@ describe("MCP server", () => {
   });
 
   it("keeps an own-account PIX out of the totals and leaves a PIX to someone else in them", async () => {
-    const owner = { document: "12345678909", documentType: "CPF" };
+    const owner = { document: "12345678909", documentType: "CPF", taxNumber: null };
     const connectionOf: Readonly<Record<string, string>> = { "acc-1": "conn-1", "acc-1b": "conn-1", "acc-2": "conn-2" };
     const pix = (id: string, accountId: string, amountCents: number, document: string) => tx({
       id, accountId, connectionId: connectionOf[accountId] ?? "", localDate: "2026-05-10", amountCents, document,

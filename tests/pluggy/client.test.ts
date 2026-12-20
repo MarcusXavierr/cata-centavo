@@ -1793,7 +1793,7 @@ describe("the transaction walk picks the counterparty by sign", () => {
 });
 
 describe("getIdentity", () => {
-  it("asks for one connection's identity and returns only the owner's document, as digits", async () => {
+  it("asks for one connection's identity and returns only the owner's document and tax number, as digits", async () => {
     const { client, fetch } = harness((request) => {
       if (isAuth(request)) {
         return json({ apiKey: fakeJwt(new Date(NOW.getTime() + KEY_LIFETIME_MS)) });
@@ -1803,7 +1803,7 @@ describe("getIdentity", () => {
 
     const identity = await client.getIdentity(ID);
 
-    assert.deepEqual(identity, { document: "12345678909", documentType: "CPF" });
+    assert.deepEqual(identity, { document: "12345678909", documentType: "CPF", taxNumber: "12345678909" });
     const url = new URL(fetch.requests.filter((request) => !isAuth(request))[0]?.url ?? "");
     assert.equal(url.pathname, "/identity");
     assert.equal(url.searchParams.get("itemId"), ID);
