@@ -143,7 +143,7 @@ A bank that has gone stale is never estimated. The projection is built from the 
 
 ## Cards
 
-`groupBy: "card"` splits spending by card: one group per card number on each card account, plus a "sem cartão" group per account for rows with no card number, such as bill payments. The holder's own card is marked `titular` without any setup, because its last four digits match the account number Pluggy sends.
+`groupBy: "card"` splits spending by card: one group per card number on each card account, plus a "sem cartão" group per account for rows with no card number, such as bill payments. The holder's own card is marked `titular` (and `ownCard: true`) without any setup, because its last four digits match the account number Pluggy sends.
 
 Pluggy can't tell you whose the other cards are, so you name them once: "Cartão da Ana", `adicional`, covering the numbers it has had. From then on that card is one group under its name, and `match` takes `{ "card": "Cartão da Ana" }` or its id from `listCards`, in any tool and in a saved spending group. When the card gets a new number, add it to the card and every group that uses it picks it up. Names live in `data.db`, next to the spending groups.
 

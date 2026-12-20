@@ -194,11 +194,11 @@ function cardKeyFields(group: GroupIdentity, context: LabelContext): Readonly<Re
     const card = namedCardOf(bucket.cardId, context.namedCards);
     return { card: card.name, cardType: card.type };
   }
-  let holder: true | undefined;
+  let ownCard: true | undefined;
   if (isHolderCard(accountOf(bucket.accountId, context.accounts), bucket.lastFour)) {
-    holder = true;
+    ownCard = true;
   }
-  return { accountId: bucket.accountId, lastFour: bucket.lastFour, holder };
+  return { accountId: bucket.accountId, lastFour: bucket.lastFour, ownCard };
 }
 
 /** `"Cartão da Ana · adicional"`, `"Itaú · Visa · final 1234"` (`· titular` on the holder's card), or `"Itaú · Visa · sem cartão"`. */

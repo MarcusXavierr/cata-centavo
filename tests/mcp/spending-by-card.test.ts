@@ -182,7 +182,7 @@ describe("naming cards", () => {
       const listed = await cardsOf(call);
       assert.deepEqual(listed.namedCards, []);
       assert.deepEqual(listed.cards, [
-        { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "1111", holder: true, rows: 4, firstSeen: "2026-10-15", lastSeen: "2026-11-20" },
+        { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "1111", ownCard: true, rows: 4, firstSeen: "2026-10-15", lastSeen: "2026-11-20" },
         { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "2222", rows: 3, firstSeen: "2026-10-20", lastSeen: "2026-11-18" },
         { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "3333", rows: 1, firstSeen: "2026-11-09", lastSeen: "2026-11-09" },
         { accountId: "card-a", account: "Banco Teste · Cartão card-a", lastFour: "4444", rows: 1, firstSeen: "2026-11-22", lastSeen: "2026-11-22" },
@@ -307,8 +307,8 @@ describe("naming cards", () => {
       await savedCard(call, { name: "Meu cartão", type: "titular", cards: [{ accountId: "card-b", lastFour: "9999" }] });
       const listed = await cardsOf(call);
       const byNumber = new Map(listed.cards.map((entry) => [entry["lastFour"], entry]));
-      assert.equal(byNumber.get("1111")?.["holder"], true);
-      assert.deepEqual([byNumber.get("9999")?.["name"], byNumber.get("9999")?.["type"], "holder" in (byNumber.get("9999") ?? {})], ["Meu cartão", "titular", false]);
+      assert.equal(byNumber.get("1111")?.["ownCard"], true);
+      assert.deepEqual([byNumber.get("9999")?.["name"], byNumber.get("9999")?.["type"], "ownCard" in (byNumber.get("9999") ?? {})], ["Meu cartão", "titular", false]);
     } finally {
       await close();
     }
@@ -336,19 +336,19 @@ describe("spending grouped by card", () => {
     const { call, close } = await connect();
     try {
       const summary = await call("summarizeTransactions", { ...BY_CARD, cardsBy: "date" });
-      const shape = summary.groups.map(({ accountId, lastFour, holder, label, spent, received, count }) => ({ accountId, lastFour, holder, label, spent, received, count }));
+      const shape = summary.groups.map(({ accountId, lastFour, ownCard, label, spent, received, count }) => ({ accountId, lastFour, ownCard, label, spent, received, count }));
       const A = "Banco Teste · Cartão card-a";
       assert.deepEqual(shape, [
-        { accountId: "card-a", lastFour: "1111", holder: true, label: `${A} · final 1111 · titular`, spent: "170.00", received: "0.00", count: 3 },
-        { accountId: "card-b", lastFour: "9999", holder: undefined, label: "Banco Teste · Cartão card-b · final 9999", spent: "70.00", received: "0.00", count: 1 },
-        { accountId: "card-a", lastFour: "2222", holder: undefined, label: `${A} · final 2222`, spent: "55.00", received: "0.00", count: 2 },
-        { accountId: "chk", lastFour: undefined, holder: undefined, label: "Banco Teste · Conta · sem cartão", spent: "42.00", received: "0.00", count: 2 },
-        { accountId: "card-a", lastFour: "3333", holder: undefined, label: `${A} · final 3333`, spent: "30.00", received: "0.00", count: 1 },
-        { accountId: "card-a", lastFour: "4444", holder: undefined, label: `${A} · final 4444`, spent: "9.99", received: "0.00", count: 1 },
-        { accountId: "card-a", lastFour: undefined, holder: undefined, label: `${A} · sem cartão`, spent: "0.00", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: "1111", ownCard: true, label: `${A} · final 1111 · titular`, spent: "170.00", received: "0.00", count: 3 },
+        { accountId: "card-b", lastFour: "9999", ownCard: undefined, label: "Banco Teste · Cartão card-b · final 9999", spent: "70.00", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: "2222", ownCard: undefined, label: `${A} · final 2222`, spent: "55.00", received: "0.00", count: 2 },
+        { accountId: "chk", lastFour: undefined, ownCard: undefined, label: "Banco Teste · Conta · sem cartão", spent: "42.00", received: "0.00", count: 2 },
+        { accountId: "card-a", lastFour: "3333", ownCard: undefined, label: `${A} · final 3333`, spent: "30.00", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: "4444", ownCard: undefined, label: `${A} · final 4444`, spent: "9.99", received: "0.00", count: 1 },
+        { accountId: "card-a", lastFour: undefined, ownCard: undefined, label: `${A} · sem cartão`, spent: "0.00", received: "0.00", count: 1 },
       ]);
       for (const group of summary.groups) {
-        assert.ok(!("holder" in group) || group["holder"] === true);
+        assert.ok(!("ownCard" in group) || group["ownCard"] === true);
         assert.ok(!("lastFour" in group) || typeof group["lastFour"] === "string");
       }
     } finally {
@@ -416,7 +416,7 @@ describe("spending grouped by card", () => {
     try {
       const comparison = await call("compareSpending", { periodA: { startDate: "2026-10-01", endDate: "2026-10-31" }, periodB: NOVEMBER, groupBy: "card", cardsBy: "date" });
       const holder = bucketOf(comparison.groups, "card-a", "1111");
-      assert.deepEqual(holder, { accountId: "card-a", lastFour: "1111", holder: true, label: "Banco Teste · Cartão card-a · final 1111 · titular", status: "changed", spentA: "30.00", spentB: "170.00", change: "140.00", changePercent: "466.7" });
+      assert.deepEqual(holder, { accountId: "card-a", lastFour: "1111", ownCard: true, label: "Banco Teste · Cartão card-a · final 1111 · titular", status: "changed", spentA: "30.00", spentB: "170.00", change: "140.00", changePercent: "466.7" });
       assert.equal(bucketOf(comparison.groups, "card-a", "3333")?.["status"], "new");
     } finally {
       await close();
@@ -433,7 +433,7 @@ describe("spending grouped by card", () => {
       assert.ok(!("accountId" in (ana ?? {})) && !("lastFour" in (ana ?? {})));
       assert.equal(bucketOf(named.groups, "card-a", "2222"), undefined);
       assert.equal(bucketOf(named.groups, "card-a", "3333"), undefined);
-      assert.equal(bucketOf(named.groups, "card-a", "1111")?.["holder"], true);
+      assert.equal(bucketOf(named.groups, "card-a", "1111")?.["ownCard"], true);
       assert.equal(sumOf(named.groups, "spent"), cents(named.spent));
 
       const compared = await call("compareSpending", { periodA: { startDate: "2026-10-01", endDate: "2026-10-31" }, periodB: NOVEMBER, groupBy: "card", cardsBy: "date" });

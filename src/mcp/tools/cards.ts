@@ -41,7 +41,7 @@ Use this tool when:
 - Before saving a card name, to find the account and last 4 digits it should cover.
 - You need a card's name or id for \`match\`, or its id to update or delete it.
 
-Returns: \`namedCards\`, each with \`id\`, \`name\`, \`type\` and its numbers (\`accountId\` and \`lastFour\`), and \`cards\`, one entry per number seen in the cache: \`accountId\`, \`account\` (institution and account name), \`lastFour\`, how many \`rows\` carry it, \`firstSeen\` and \`lastSeen\`, \`holder: true\` on the account holder's own card (its last 4 digits match the account number), and \`name\` and \`type\` when it was named. Rows without a card number appear once per account without \`lastFour\`. Sorted by account, then most used first.`;
+Returns: \`namedCards\`, each with \`id\`, \`name\`, \`type\` and its numbers (\`accountId\` and \`lastFour\`), and \`cards\`, one entry per number seen in the cache: \`accountId\`, \`account\` (institution and account name), \`lastFour\`, how many \`rows\` carry it, \`firstSeen\` and \`lastSeen\`, \`ownCard: true\` on the account holder's own card (its last 4 digits match the account number), and \`name\` and \`type\` when it was named. Rows without a card number appear once per account without \`lastFour\`. Sorted by account, then most used first.`;
 
 const nameInput = z.string().trim().min(1).max(60);
 const typeInput = z.enum([CARD_TYPES.holder, CARD_TYPES.additional, CARD_TYPES.virtual]);
@@ -291,11 +291,11 @@ function seenCards(seen: readonly CardSeen[], accounts: readonly Account[], name
 
 function seenEntry(card: CardSeen, account: Account, named: NamedCard | undefined): SeenEntry {
   const label = `${account.institution} · ${account.name}`;
-  let holder: true | undefined;
+  let ownCard: true | undefined;
   if (isHolderCard(account, card.lastFour)) {
-    holder = true;
+    ownCard = true;
   }
-  const entry = { accountId: card.accountId, account: label, lastFour: card.lastFour, holder, rows: card.rows, firstSeen: card.firstSeen, lastSeen: card.lastSeen, ...nameFields(named) };
+  const entry = { accountId: card.accountId, account: label, lastFour: card.lastFour, ownCard, rows: card.rows, firstSeen: card.firstSeen, lastSeen: card.lastSeen, ...nameFields(named) };
   return { label, seen: card, entry };
 }
 
